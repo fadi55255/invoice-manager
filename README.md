@@ -80,11 +80,7 @@ SE-project/
    npm install
    cp .env.example .env
    ```
-   Edit `server/.env` with your PostgreSQL connection string (`DATABASE_URL`), `JWT_SECRET`, and SMTP credentials, then run migrations and start the server:
-   ```bash
-   npx prisma migrate dev
-   npm run dev
-   ```
+   Edit `server/.env` with your PostgreSQL connection string (`DATABASE_URL`), `JWT_SECRET`, and SMTP credentials.
 
 3. **Start the frontend**
    ```bash
