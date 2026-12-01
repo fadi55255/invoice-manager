@@ -16,6 +16,7 @@ import {
   Copy,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { ROLE_LABELS } from '../utils/permissions';
 
 const navItems = [
   { label: 'Tableau de bord', to: '/dashboard', icon: LayoutGrid },
@@ -47,13 +48,13 @@ function SidebarLink({ label, to, icon: Icon, onClick }) {
 }
 
 export default function Sidebar({ isOpen, onClose }) {
-  const { user, company, logout } = useAuth();
+  const { user, company, logout, can } = useAuth();
 
   const displayName = user?.fullName || user?.name || user?.username || 'Sara Benali';
-  const role = user?.role || 'Admin';
+  const role = ROLE_LABELS[user?.role] || user?.role || '';
   const navigationItems = [
     ...navItems,
-    ...(role === 'admin' ? [{ label: 'Utilisateurs', to: '/users', icon: UserCog }] : []),
+    ...(can('members.read') ? [{ label: 'Utilisateurs', to: '/users', icon: UserCog }] : []),
     { label: 'Entreprise & Équipe', to: '/business/team', icon: Building2 },
   ];
 
@@ -101,7 +102,16 @@ export default function Sidebar({ isOpen, onClose }) {
         <div className="mt-auto shrink-0 px-[18px] pt-6 pb-4">
           {company && (
             <div className="mb-3 px-3 py-2.5 rounded-xl bg-[#F5F5F7] border border-[#ECEEF2]">
-              <p className="text-[12.5px] font-semibold text-[#1A1D26] truncate">{company.name}</p>
+              <div className="flex items-center gap-2 min-w-0">
+                {company.logoUrl && (
+                  <img
+                    src={company.logoUrl}
+                    alt=""
+                    className="w-6 h-6 rounded-md object-contain bg-white border border-[#ECEEF2] shrink-0"
+                  />
+                )}
+                <p className="text-[12.5px] font-semibold text-[#1A1D26] truncate">{company.name}</p>
+              </div>
               <button
                 type="button"
                 onClick={() => navigator.clipboard?.writeText(company.identifier)}

@@ -23,6 +23,7 @@ import { api, ApiError } from './api/api';
 import { INITIAL_CONTACTS, INITIAL_INVOICES } from './utils/mockData';
 import PendingApproval from './pages/PendingApproval';
 import TeamPage from './pages/TeamPage';
+import CompanySettings from './pages/CompanySettings';
 
 const WorkspaceDataContext = createContext(null);
 
@@ -165,6 +166,7 @@ function ApiNoticeBanner() {
 
 function ContactsListRoute() {
   const navigate = useNavigate();
+  const { can } = useAuth();
   const { contacts, setApiNotice, toggleArchiveContact } = useWorkspaceData();
 
   return (
@@ -181,6 +183,9 @@ function ContactsListRoute() {
           navigate(`/contacts/${contact.id}/edit`);
         }}
         onToggleArchive={toggleArchiveContact}
+        canCreate={can('contacts.create')}
+        canEdit={can('contacts.update')}
+        canArchive={can('contacts.archive')}
       />
     </>
   );
@@ -189,8 +194,14 @@ function ContactsListRoute() {
 function ContactFormRoute() {
   const navigate = useNavigate();
   const { id } = useParams();
+  const { can } = useAuth();
   const { contacts, setApiNotice, saveContact, toggleArchiveContact } =
     useWorkspaceData();
+
+  // A viewer typing /contacts/new in the address bar is sent back to the list.
+  if (!can(id ? 'contacts.update' : 'contacts.create')) {
+    return <Navigate to="/contacts" replace />;
+  }
 
   const editingContact = id ? contacts.find((c) => c.id === id) || null : null;
 
@@ -215,7 +226,7 @@ function ContactFormRoute() {
           setApiNotice(null);
           navigate('/contacts');
         }}
-        onArchive={handleArchive}
+        onArchive={can('contacts.archive') ? handleArchive : undefined}
       />
     </>
   );
@@ -223,10 +234,13 @@ function ContactFormRoute() {
 
 function InvoicesListRoute() {
   const { invoices } = useWorkspaceData();
+  const { can } = useAuth();
 
   return (
     <InvoicesList
       invoices={invoices}
+      readOnly={!can('invoices.create')}
+      canVoid={can('invoices.void')}
       onCreateInvoice={() => alert('Route /invoices/new à brancher')}
       onEditInvoice={(inv) =>
         alert(`Édition du brouillon ${inv.number} à brancher`)
@@ -243,9 +257,10 @@ function ProtectedRoute({ children }) {
   return children;
 }
 
-function AdminRoute({ children }) {
-  const { user } = useAuth();
-  return user?.role === 'admin' ? children : <Navigate to="/business/team" replace />;
+/** Renders the page only if the user's role has the permission (see utils/permissions.js). */
+function PermissionRoute({ action, redirectTo = '/dashboard', children }) {
+  const { can } = useAuth();
+  return can(action) ? children : <Navigate to={redirectTo} replace />;
 }
 
 function ProtectedPendingRoute() {
@@ -321,12 +336,13 @@ export default function App() {
             <Route
               path="/users"
               element={
-                <AdminRoute>
+                <PermissionRoute action="members.read" redirectTo="/business/team">
                   <TeamPage />
-                </AdminRoute>
+                </PermissionRoute>
               }
             />
             <Route path="/business/team" element={<TeamPage />} />
+            <Route path="/settings" element={<CompanySettings />} />
           </Route>
 
           {/* Default Redirect */}
