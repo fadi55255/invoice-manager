@@ -91,3 +91,8 @@ SE-project/
    ```
 
 The application will be available at `http://localhost:5173`.
+
+## Documentation
+
+- [Database setup (Supabase) and migrations](docs/DATABASE_SETUP.md)
+- [Role permission table](docs/PERMISSIONS.md)
