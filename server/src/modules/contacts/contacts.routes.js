@@ -1,5 +1,9 @@
 import { Router } from 'express';
-import { authenticate, requireRole } from '../../middleware/auth.js';
+import {
+  authenticate,
+  requireCompany,
+  requirePermission,
+} from '../../middleware/auth.js';
 import {
   createContactSchema,
   listContactsQuerySchema,
@@ -11,11 +15,12 @@ import { contactsService } from './contacts.service.js';
 
 export const contactsRouter = Router();
 
-contactsRouter.use(authenticate);
+// Every contact route: logged in + active member of a company.
+contactsRouter.use(authenticate, requireCompany);
 
 contactsRouter.get(
   '/',
-  requireRole('admin', 'accountant', 'viewer'),
+  requirePermission('contacts.read'),
   async (req, res, next) => {
     try {
       const filters = listContactsQuerySchema.parse(req.query);
@@ -29,7 +34,7 @@ contactsRouter.get(
 
 contactsRouter.get(
   '/:id',
-  requireRole('admin', 'accountant', 'viewer'),
+  requirePermission('contacts.read'),
   async (req, res, next) => {
     try {
       const { id } = uuidParamSchema.parse(req.params);
@@ -43,7 +48,7 @@ contactsRouter.get(
 
 contactsRouter.post(
   '/',
-  requireRole('admin', 'accountant'),
+  requirePermission('contacts.create'),
   async (req, res, next) => {
     try {
       const input = createContactSchema.parse(req.body);
@@ -57,7 +62,7 @@ contactsRouter.post(
 
 contactsRouter.put(
   '/:id',
-  requireRole('admin', 'accountant'),
+  requirePermission('contacts.update'),
   async (req, res, next) => {
     try {
       const { id } = uuidParamSchema.parse(req.params);
@@ -72,7 +77,7 @@ contactsRouter.put(
 
 contactsRouter.patch(
   '/:id',
-  requireRole('admin', 'accountant'),
+  requirePermission('contacts.update'),
   async (req, res, next) => {
     try {
       const { id } = uuidParamSchema.parse(req.params);
@@ -87,7 +92,7 @@ contactsRouter.patch(
 
 contactsRouter.patch(
   '/:id/archive',
-  requireRole('admin', 'accountant'),
+  requirePermission('contacts.archive'),
   async (req, res, next) => {
     try {
       const { id } = uuidParamSchema.parse(req.params);
@@ -101,7 +106,7 @@ contactsRouter.patch(
 
 contactsRouter.patch(
   '/:id/restore',
-  requireRole('admin', 'accountant'),
+  requirePermission('contacts.archive'),
   async (req, res, next) => {
     try {
       const { id } = uuidParamSchema.parse(req.params);
@@ -115,7 +120,7 @@ contactsRouter.patch(
 
 contactsRouter.delete(
   '/:id',
-  requireRole('admin', 'accountant'),
+  requirePermission('contacts.archive'),
   async (req, res, next) => {
     try {
       const { id } = uuidParamSchema.parse(req.params);
