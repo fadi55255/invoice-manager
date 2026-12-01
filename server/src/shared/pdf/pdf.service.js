@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { pool } from '../../config/db.js';
+import { pool } from '../../config/pool.js';
 import '../../config/env.js'; // loads dotenv so process.env is filled
 import { AppError } from '../errors.js';
 import { buildInvoicePdf } from './invoice.template.js';
