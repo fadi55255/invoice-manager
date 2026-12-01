@@ -17,4 +17,7 @@ export const env = {
   devBypassAuth:
     process.env.DEV_BYPASS_AUTH === 'true' &&
     process.env.NODE_ENV !== 'production',
+  companyName: process.env.COMPANY_NAME || 'Ma Société',
+  companyAddress: process.env.COMPANY_ADDRESS || '',
+  companyLogoPath: process.env.COMPANY_LOGO_PATH || '',
 };

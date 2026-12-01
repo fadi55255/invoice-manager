@@ -26,6 +26,9 @@ import {
 } from '../utils/formatters';
 import { AvatarInitial, InvoiceStatusBadge } from '../components/Badges';
 
+import InvoiceDraftTools from '../components/InvoiceDraftTools';
+
+
 const PAGE_SIZE = 8; // pagination only appears above this many invoices
 const VAT_RATES = [0, 9, 19];
 const DEFAULT_VAT_RATE = 19;
@@ -1567,25 +1570,17 @@ export function InvoicesList({
                 Fermer
               </button>
 
+              <InvoiceDraftTools invoice={previewInvoice} />
+
               {canEditOrSend(previewInvoice) && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenEdit(previewInvoice)}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-[#DDD8FD] text-[13px] font-medium text-[#6B5CE7] hover:bg-[#F5F3FF]"
-                  >
-                    <Pencil className="w-4 h-4" />
-                    <span>Modifier</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSendInvoice(previewInvoice)}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-[#7B6EF6] to-[#9889FB] text-white text-[13px] font-medium shadow-[0_4px_12px_rgba(123,110,246,0.28)] hover:opacity-95 transition-opacity"
-                  >
-                    <Send className="w-4 h-4" />
-                    <span>Envoyer</span>
-                  </button>
-                </>
+                <button
+                  type="button"
+                  onClick={() => handleSendInvoice(previewInvoice)}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-[#7B6EF6] to-[#9889FB] text-white text-[13px] font-medium shadow-[0_4px_12px_rgba(123,110,246,0.28)] hover:opacity-95 transition-opacity"
+                >
+                  <Send className="w-4 h-4" />
+                  <span>Envoyer</span>
+                </button>
               )}
             </div>
           </div>

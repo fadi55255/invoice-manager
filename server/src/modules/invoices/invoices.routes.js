@@ -5,6 +5,7 @@ import {
   listInvoicesQuerySchema,
 } from './invoices.schema.js';
 import { invoicesService } from './invoices.service.js';
+import { invoiceDraftRouter } from './invoices.draft.routes.js';
 
 export const invoicesRouter = Router();
 
