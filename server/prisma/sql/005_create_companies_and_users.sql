@@ -1,5 +1,5 @@
 -- =============================================================================
--- Migration 004: Companies and users
+-- Migration 005: Companies and users
 -- Supports member authentication and multi-business access isolation.
 -- =============================================================================
 

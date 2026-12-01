@@ -80,7 +80,7 @@ export const authService = {
       } else {
         const companyResult = await client.query(
           'SELECT id, name, identifier, created_at FROM companies WHERE UPPER(TRIM(identifier)) = $1',
-          [data.business_identifier.trim().toUpper()]
+          [data.business_identifier.trim().toUpperCase()]
         );
         if (companyResult.rowCount === 0) {
           throw new AppError(404, 'Identifiant d’entreprise introuvable.', 'BUSINESS_NOT_FOUND');
