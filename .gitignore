@@ -7,9 +7,6 @@ node_modules/
 !.env.example
 *.local
 
-# Prisma generated client
-server/src/generated/prisma
-
 # Build outputs
 dist/
 dist-ssr/

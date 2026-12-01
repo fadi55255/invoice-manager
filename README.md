@@ -48,7 +48,7 @@ SE-project/
 └── server/                         # Node.js + Express REST API
     ├── .env.example
     ├── package.json
-    ├── prisma/                     # Database schema, migrations & seed script
+    ├── databases/                  # Raw SQL migrations and seed scripts
     └── src/
         ├── index.js                # Server & scheduler entry point
         ├── app.js                  # Express app & route mounting
