@@ -9,12 +9,26 @@ export function formatDZD(amount) {
   return `${formatted.replace(/\u202f/g, ' ')} DA`;
 }
 
+export function formatCurrencyDA(amount) {
+  return formatDZD(amount);
+}
+
 /**
  * Formats ISO date "2026-11-24" to "24/11/2026"
  */
 export function formatDateFR(isoDate) {
   if (!isoDate) return '—';
-  const [year, month, day] = isoDate.split('-');
+  if (isoDate instanceof Date) {
+    const day = String(isoDate.getDate()).padStart(2, '0');
+    const month = String(isoDate.getMonth() + 1).padStart(2, '0');
+    return `${day}/${month}/${isoDate.getFullYear()}`;
+  }
+  const datePart = String(isoDate).slice(0, 10);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(datePart);
+  if (!match) return '—';
+  const [, year, month, day] = match;
+  const date = new Date(`${datePart}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return '—';
   return `${day}/${month}/${year}`;
 }
 

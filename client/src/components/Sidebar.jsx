@@ -11,6 +11,9 @@ import {
   Settings,
   LogOut,
   X,
+  Building2,
+  UserCog,
+  Copy,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -44,10 +47,15 @@ function SidebarLink({ label, to, icon: Icon, onClick }) {
 }
 
 export default function Sidebar({ isOpen, onClose }) {
-  const { user, logout } = useAuth();
+  const { user, company, logout } = useAuth();
 
   const displayName = user?.fullName || user?.name || user?.username || 'Sara Benali';
   const role = user?.role || 'Admin';
+  const navigationItems = [
+    ...navItems,
+    ...(role === 'admin' ? [{ label: 'Utilisateurs', to: '/users', icon: UserCog }] : []),
+    { label: 'Entreprise & Équipe', to: '/business/team', icon: Building2 },
+  ];
 
   return (
     <>
@@ -84,13 +92,27 @@ export default function Sidebar({ isOpen, onClose }) {
 
         {/* Main navigation */}
         <nav className="shrink-0 px-[18px] space-y-1.5">
-          {navItems.map((item) => (
+          {navigationItems.map((item) => (
             <SidebarLink key={item.to} {...item} onClick={onClose} />
           ))}
         </nav>
 
         {/* Bottom section: at the end of the sidebar */}
         <div className="mt-auto shrink-0 px-[18px] pt-6 pb-4">
+          {company && (
+            <div className="mb-3 px-3 py-2.5 rounded-xl bg-[#F5F5F7] border border-[#ECEEF2]">
+              <p className="text-[12.5px] font-semibold text-[#1A1D26] truncate">{company.name}</p>
+              <button
+                type="button"
+                onClick={() => navigator.clipboard?.writeText(company.identifier)}
+                className="mt-1 flex items-center gap-1.5 text-[11.5px] font-semibold text-[#6B5CE7]"
+                title="Copier l’identifiant"
+              >
+                <Copy size={12} />
+                <span>{company.identifier}</span>
+              </button>
+            </div>
+          )}
           <div className="space-y-1">
             <SidebarLink label="Paramètres" to="/settings" icon={Settings} onClick={onClose} />
             <button
