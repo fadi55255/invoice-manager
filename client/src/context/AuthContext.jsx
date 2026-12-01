@@ -3,6 +3,7 @@
  */
 import { createContext, useContext, useEffect, useState } from 'react';
 import { api, ApiError } from '../api/api';
+import { can as roleCan } from '../utils/permissions';
 
 const AuthContext = createContext(null);
 
@@ -103,8 +104,15 @@ export function AuthProvider({ children }) {
     setCompany(null);
   };
 
+  // can('contacts.create') -> true/false for the logged-in user's role.
+  // Only used to hide buttons: the server checks the same table on every request.
+  const can = (action) =>
+    user?.membership_status === 'active' && roleCan(user?.role, action);
+
   return (
-    <AuthContext.Provider value={{ user, company, token, loading, login, register, logout }}>
+    <AuthContext.Provider
+      value={{ user, company, setCompany, token, loading, login, register, logout, can }}
+    >
       {children}
     </AuthContext.Provider>
   );

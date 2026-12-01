@@ -2,6 +2,42 @@ import { query } from '../../config/pool.js';
 import { AppError } from '../../shared/errors.js';
 import { logActivity } from '../activity-logs/activityLog.js';
 
+export const COMPANY_COLUMNS = `id, name, identifier, owner_id, address, city, postal_code,
+  country, phone, email, tax_id, logo_url, created_at, updated_at`;
+
+// API field -> database column, for the fields an admin may edit.
+const EDITABLE_COLUMNS = {
+  name: 'name',
+  address: 'address',
+  city: 'city',
+  postalCode: 'postal_code',
+  country: 'country',
+  phone: 'phone',
+  email: 'email',
+  taxId: 'tax_id',
+  logoUrl: 'logo_url',
+};
+
+export function mapCompany(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    name: row.name,
+    identifier: row.identifier,
+    ownerId: row.owner_id ?? null,
+    address: row.address ?? '',
+    city: row.city ?? '',
+    postalCode: row.postal_code ?? '',
+    country: row.country ?? '',
+    phone: row.phone ?? '',
+    email: row.email ?? '',
+    taxId: row.tax_id ?? '',
+    logoUrl: row.logo_url ?? null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
 async function countActiveAdmins(companyId) {
   const result = await query(
     `SELECT COUNT(*)::text AS total FROM users
@@ -14,13 +50,48 @@ async function countActiveAdmins(companyId) {
 export const businessesService = {
   async getBusiness(companyId) {
     const result = await query(
-      'SELECT id, name, identifier, created_at FROM companies WHERE id = $1',
+      `SELECT ${COMPANY_COLUMNS} FROM companies WHERE id = $1`,
       [companyId]
     );
     if (result.rowCount === 0) {
       throw new AppError(404, 'Entreprise introuvable.', 'BUSINESS_NOT_FOUND');
     }
-    return result.rows[0];
+    return mapCompany(result.rows[0]);
+  },
+
+  /** Company details (admin only). Only the actor's own company can be updated. */
+  async updateBusiness(actor, input) {
+    const setClauses = [];
+    const params = [];
+    for (const [key, column] of Object.entries(EDITABLE_COLUMNS)) {
+      if (input[key] !== undefined) {
+        params.push(input[key]);
+        setClauses.push(`${column} = $${params.length}`);
+      }
+    }
+    params.push(actor.id);
+    setClauses.push(`updated_by = $${params.length}`);
+    params.push(actor.company_id);
+
+    const result = await query(
+      `UPDATE companies
+       SET ${setClauses.join(', ')}
+       WHERE id = $${params.length}
+       RETURNING ${COMPANY_COLUMNS}`,
+      params
+    );
+    if (result.rowCount === 0) {
+      throw new AppError(404, 'Entreprise introuvable.', 'BUSINESS_NOT_FOUND');
+    }
+
+    await logActivity({
+      entityType: 'company',
+      entityId: actor.company_id,
+      action: 'company.updated',
+      actor,
+      metadata: { changedFields: Object.keys(input) },
+    });
+    return mapCompany(result.rows[0]);
   },
 
   async listMembers(companyId) {

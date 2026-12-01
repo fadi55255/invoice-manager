@@ -3,6 +3,7 @@ import { Outlet } from 'react-router-dom';
 import { Menu } from 'lucide-react';
 import Sidebar from './Sidebar';
 import { useAuth } from '../context/AuthContext';
+import { ROLE_LABELS } from '../utils/permissions';
 
 export default function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -25,7 +26,7 @@ export default function Layout() {
 
           <div className="flex items-center gap-3">
             <span className="text-[12px] font-medium px-2.5 py-1 rounded-[6px] bg-[#EDECFC] text-[#897DF9]">
-              {user?.role || 'Admin'}
+              {ROLE_LABELS[user?.role] || user?.role}
             </span>
             <span className="text-[14px] font-medium text-[#171717]">
               {user?.email}

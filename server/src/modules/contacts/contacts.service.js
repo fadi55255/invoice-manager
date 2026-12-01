@@ -3,12 +3,13 @@ import { AppError } from '../../shared/errors.js';
 import { contactsRepository } from './contacts.repository.js';
 
 export const contactsService = {
-  async listContacts(filters) {
-    return contactsRepository.list(filters);
+  // `companyId` always comes from req.user.company_id, never from the request body.
+  async listContacts(companyId, filters) {
+    return contactsRepository.list({ ...filters, companyId });
   },
 
-  async getContactById(id) {
-    const contact = await contactsRepository.findById(id);
+  async getContactById(companyId, id) {
+    const contact = await contactsRepository.findById(companyId, id);
     if (!contact) {
       throw new AppError(404, 'Contact introuvable.', 'CONTACT_NOT_FOUND');
     }
@@ -16,7 +17,8 @@ export const contactsService = {
   },
 
   async createContact(input, actor) {
-    const existing = await contactsRepository.findActiveByEmail(input.email);
+    const companyId = actor.company_id;
+    const existing = await contactsRepository.findActiveByEmail(companyId, input.email);
     if (existing) {
       throw new AppError(
         409,
@@ -25,7 +27,7 @@ export const contactsService = {
       );
     }
 
-    const created = await contactsRepository.create(input, actor?.id);
+    const created = await contactsRepository.create(companyId, input, actor?.id);
 
     await logActivity({
       entityType: 'contact',
@@ -39,13 +41,15 @@ export const contactsService = {
   },
 
   async updateContact(id, input, actor) {
-    const current = await contactsRepository.findById(id);
+    const companyId = actor.company_id;
+    const current = await contactsRepository.findById(companyId, id);
     if (!current) {
       throw new AppError(404, 'Contact introuvable.', 'CONTACT_NOT_FOUND');
     }
 
     if (input.email && input.email.toLowerCase() !== current.email.toLowerCase()) {
       const duplicate = await contactsRepository.findActiveByEmail(
+        companyId,
         input.email,
         id
       );
@@ -58,7 +62,7 @@ export const contactsService = {
       }
     }
 
-    const updated = await contactsRepository.update(id, input, actor?.id);
+    const updated = await contactsRepository.update(companyId, id, input, actor?.id);
     if (!updated) {
       throw new AppError(404, 'Contact introuvable.', 'CONTACT_NOT_FOUND');
     }
@@ -75,7 +79,12 @@ export const contactsService = {
   },
 
   async archiveContact(id, actor) {
-    const updated = await contactsRepository.setArchived(id, true, actor?.id);
+    const updated = await contactsRepository.setArchived(
+      actor.company_id,
+      id,
+      true,
+      actor?.id
+    );
     if (!updated) {
       throw new AppError(404, 'Contact introuvable.', 'CONTACT_NOT_FOUND');
     }
@@ -91,12 +100,14 @@ export const contactsService = {
   },
 
   async restoreContact(id, actor) {
-    const current = await contactsRepository.findById(id);
+    const companyId = actor.company_id;
+    const current = await contactsRepository.findById(companyId, id);
     if (!current) {
       throw new AppError(404, 'Contact introuvable.', 'CONTACT_NOT_FOUND');
     }
 
     const duplicate = await contactsRepository.findActiveByEmail(
+      companyId,
       current.email,
       id
     );
@@ -108,7 +119,12 @@ export const contactsService = {
       );
     }
 
-    const restored = await contactsRepository.setArchived(id, false, actor?.id);
+    const restored = await contactsRepository.setArchived(
+      companyId,
+      id,
+      false,
+      actor?.id
+    );
     if (!restored) {
       throw new AppError(404, 'Contact introuvable.', 'CONTACT_NOT_FOUND');
     }

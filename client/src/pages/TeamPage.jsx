@@ -5,12 +5,12 @@ import { useAuth } from '../context/AuthContext';
 import EmptyState from '../components/EmptyState';
 
 export default function TeamPage() {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const [business, setBusiness] = useState(null);
   const [members, setMembers] = useState([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
-  const isAdmin = user?.role === 'admin';
+  const isAdmin = can('members.manage');
 
   async function load() {
     setLoading(true);

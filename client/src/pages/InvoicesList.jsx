@@ -791,6 +791,7 @@ function CreateInvoiceForm({ invoices, contacts, initialInvoice, onCancel, onSav
 /**
  * Props (all optional except `invoices`):
  *  - invoices, contacts, readOnly
+ *  - canVoid: may archive / void invoices (admin only, see utils/permissions.js)
  *  - onInvoiceCreated(invoice)              -> a new draft was saved
  *  - onInvoiceReplaced(oldInvoice, newInvoice) -> a draft was edited (old one is archived)
  *  - onInvoiceArchived(invoice, archived)   -> archive / restore
@@ -801,6 +802,7 @@ export function InvoicesList({
   invoices = [],
   contacts = [],
   readOnly = false,
+  canVoid = !readOnly,
   onInvoiceCreated,
   onInvoiceReplaced,
   onInvoiceArchived,
@@ -1026,7 +1028,7 @@ export function InvoicesList({
 
   // Step 1: ask for confirmation.
   const handleAskArchive = (invoice) => {
-    if (readOnly) return;
+    if (!canVoid) return;
     setConfirmAction({ invoice, archive: !isArchived(invoice) });
   };
 
@@ -1341,7 +1343,7 @@ export function InvoicesList({
                         >
                           <FileText className="w-4 h-4" />
                         </button>
-                        {!readOnly && (
+                        {canVoid && (
                           <button
                             type="button"
                             onClick={() => handleAskArchive(invoice)}
