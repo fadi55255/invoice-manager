@@ -27,8 +27,8 @@ export default function Login() {
 
     try {
       setLoading(true);
-      await login(email, password);
-      navigate('/dashboard');
+      const result = await login(email, password);
+      navigate(result.status === 'pending' ? '/pending' : '/dashboard');
     } catch (err) {
       setError(err.message || 'Échec de la connexion.');
     } finally {

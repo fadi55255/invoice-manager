@@ -53,8 +53,8 @@ export default function Register() {
       setError("Veuillez renseigner votre nom d'utilisateur, votre adresse e-mail et votre mot de passe.");
       return;
     }
-    if (formData.password.length < 6) {
-      setError('Le mot de passe doit contenir au moins 6 caractères.');
+    if (formData.password.length < 8) {
+      setError('Le mot de passe doit contenir au moins 8 caractères.');
       return;
     }
     if (formData.password !== formData.confirmPassword) {

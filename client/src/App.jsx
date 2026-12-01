@@ -21,6 +21,8 @@ import { ContactForm } from './pages/ContactForm';
 import { InvoicesList } from './pages/InvoicesList';
 import { api, ApiError } from './api/api';
 import { INITIAL_CONTACTS, INITIAL_INVOICES } from './utils/mockData';
+import PendingApproval from './pages/PendingApproval';
+import TeamPage from './pages/TeamPage';
 
 const WorkspaceDataContext = createContext(null);
 
@@ -234,8 +236,24 @@ function InvoicesListRoute() {
 }
 
 function ProtectedRoute({ children }) {
+  const { user, loading } = useAuth();
+  if (loading) return null;
+  if (!user) return <Navigate to="/login" replace />;
+  if (user.membership_status === 'pending') return <Navigate to="/pending" replace />;
+  return children;
+}
+
+function AdminRoute({ children }) {
   const { user } = useAuth();
-  return user ? children : <Navigate to="/login" replace />;
+  return user?.role === 'admin' ? children : <Navigate to="/business/team" replace />;
+}
+
+function ProtectedPendingRoute() {
+  const { user, loading } = useAuth();
+  if (loading) return null;
+  if (!user) return <Navigate to="/login" replace />;
+  if (user.membership_status !== 'pending') return <Navigate to="/dashboard" replace />;
+  return <PendingApproval />;
 }
 
 function PlaceholderPage({ title, subtitle }) {
@@ -261,6 +279,12 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route
+            path="/pending"
+            element={
+              <ProtectedPendingRoute />
+            }
+          />
 
           {/* Protected App Routes with Sidebar */}
           <Route
@@ -297,12 +321,12 @@ export default function App() {
             <Route
               path="/users"
               element={
-                <PlaceholderPage
-                  title="Users & Membership"
-                  subtitle="Approve membership requests, manage roles, and share your Business Identifier"
-                />
+                <AdminRoute>
+                  <TeamPage />
+                </AdminRoute>
               }
             />
+            <Route path="/business/team" element={<TeamPage />} />
           </Route>
 
           {/* Default Redirect */}
