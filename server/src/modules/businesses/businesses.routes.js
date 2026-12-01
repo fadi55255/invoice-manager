@@ -6,6 +6,7 @@ import {
   requirePermission,
 } from '../../middleware/auth.js';
 import { businessesService } from './businesses.service.js';
+import { updateCompanySchema } from './businesses.validation.js';
 
 export const businessesRouter = Router();
 
@@ -21,6 +22,16 @@ businessesRouter.use(authenticate, requireCompany);
 businessesRouter.get('/me', requirePermission('company.read'), async (req, res, next) => {
   try {
     res.json({ data: await businessesService.getBusiness(req.user.company_id) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Company details: name, address, logo... (settings page, admin only)
+businessesRouter.patch('/me', requirePermission('company.update'), async (req, res, next) => {
+  try {
+    const input = updateCompanySchema.parse(req.body);
+    res.json({ data: await businessesService.updateBusiness(req.user, input) });
   } catch (err) {
     next(err);
   }
