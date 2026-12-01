@@ -1,5 +1,5 @@
 // Member 5 — edit / delete a draft invoice. Every rule is enforced here, not in the UI.
-import { pool } from '../../config/db.js';
+import { pool } from '../../config/pool.js';
 import { AppError } from '../../shared/errors.js';
 import { computeInvoice } from './invoice.calculations.js';
 
