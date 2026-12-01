@@ -1,5 +1,9 @@
 import { Router } from 'express';
-import { authenticate, requireRole } from '../../middleware/auth.js';
+import {
+  authenticate,
+  requireCompany,
+  requirePermission,
+} from '../../middleware/auth.js';
 import {
   invoiceIdParamSchema,
   listInvoicesQuerySchema,
@@ -8,9 +12,10 @@ import { invoicesService } from './invoices.service.js';
 
 export const invoicesRouter = Router();
 
-invoicesRouter.use(authenticate);
+// Every invoice route: logged in + active member of a company.
+invoicesRouter.use(authenticate, requireCompany);
 
-invoicesRouter.post('/', requireRole('admin', 'accountant'), async (req, res, next) => {
+invoicesRouter.post('/', requirePermission('invoices.create'), async (req, res, next) => {
   try {
     const invoice = await invoicesService.createInvoice(req.body, req.user);
     res.status(201).json({ data: invoice });
@@ -21,7 +26,7 @@ invoicesRouter.post('/', requireRole('admin', 'accountant'), async (req, res, ne
 
 invoicesRouter.get(
   '/statuses',
-  requireRole('admin', 'accountant', 'viewer'),
+  requirePermission('invoices.read'),
   (_req, res) => {
     res.json({ data: invoicesService.getStatusesMetadata() });
   }
@@ -29,7 +34,7 @@ invoicesRouter.get(
 
 invoicesRouter.get(
   '/export',
-  requireRole('admin', 'accountant', 'viewer'),
+  requirePermission('invoices.export'),
   async (req, res, next) => {
     try {
       const filters = listInvoicesQuerySchema.parse({
@@ -37,7 +42,7 @@ invoicesRouter.get(
         page: 1,
         limit: 100,
       });
-      const result = await invoicesService.listInvoices(filters);
+      const result = await invoicesService.listInvoices(req.user.company_id, filters);
       const csv = invoicesService.buildCsvExport(result.data);
 
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -54,11 +59,11 @@ invoicesRouter.get(
 
 invoicesRouter.get(
   '/',
-  requireRole('admin', 'accountant', 'viewer'),
+  requirePermission('invoices.read'),
   async (req, res, next) => {
     try {
       const filters = listInvoicesQuerySchema.parse(req.query);
-      const result = await invoicesService.listInvoices(filters);
+      const result = await invoicesService.listInvoices(req.user.company_id, filters);
       res.json(result);
     } catch (err) {
       next(err);
@@ -68,11 +73,11 @@ invoicesRouter.get(
 
 invoicesRouter.get(
   '/:id',
-  requireRole('admin', 'accountant', 'viewer'),
+  requirePermission('invoices.read'),
   async (req, res, next) => {
     try {
       const { id } = invoiceIdParamSchema.parse(req.params);
-      const invoice = await invoicesService.getInvoiceById(id);
+      const invoice = await invoicesService.getInvoiceById(req.user.company_id, id);
       res.json({ data: invoice });
     } catch (err) {
       next(err);

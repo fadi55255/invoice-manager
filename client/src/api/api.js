@@ -73,6 +73,13 @@ export const api = {
     const result = await request('/business/me');
     return result.data;
   },
+  async updateBusiness(values) {
+    const result = await request('/business/me', {
+      method: 'PATCH',
+      body: JSON.stringify(values),
+    });
+    return result.data;
+  },
   async listMembers() {
     const result = await request('/business/members');
     return result.data;

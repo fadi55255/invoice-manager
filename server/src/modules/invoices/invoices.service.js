@@ -15,7 +15,9 @@ export const invoicesService = {
     // Totals are always recalculated here; totals sent by the browser are ignored.
     const { subtotal, tax, total } = computeInvoice(body.items);
 
+    // The company always comes from the logged-in user, never from the body.
     const created = await invoicesRepository.createDraft(
+      user.company_id,
       { ...body, notes: (body.notes || '').trim(), subtotal, tax, total },
       user.id
     );
@@ -33,17 +35,17 @@ export const invoicesService = {
       metadata: { number: created.number, total },
     });
 
-    return invoicesRepository.findByIdWithDetails(created.id);
+    return invoicesRepository.findByIdWithDetails(user.company_id, created.id);
   },
 
-  async listInvoices(filters) {
-    await invoicesRepository.syncOverdueStatuses();
-    return invoicesRepository.list(filters);
+  async listInvoices(companyId, filters) {
+    await invoicesRepository.syncOverdueStatuses(companyId);
+    return invoicesRepository.list({ ...filters, companyId });
   },
 
-  async getInvoiceById(id) {
-    await invoicesRepository.syncOverdueStatuses();
-    const invoice = await invoicesRepository.findByIdWithDetails(id);
+  async getInvoiceById(companyId, id) {
+    await invoicesRepository.syncOverdueStatuses(companyId);
+    const invoice = await invoicesRepository.findByIdWithDetails(companyId, id);
     if (!invoice) {
       throw new AppError(404, 'Facture introuvable.', 'INVOICE_NOT_FOUND');
     }

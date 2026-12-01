@@ -4,6 +4,7 @@ import { pool, query } from '../../config/pool.js';
 import { env } from '../../config/env.js';
 import { AppError } from '../../shared/errors.js';
 import { logActivity } from '../activity-logs/activityLog.js';
+import { COMPANY_COLUMNS, mapCompany } from '../businesses/businesses.service.js';
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -95,6 +96,10 @@ export const authService = {
         [company.id, data.username.trim(), data.email.trim().toLowerCase(), password_hash, role, status]
       );
       const user = mapUser(userResult.rows[0]);
+      if (data.mode === 'create_business') {
+        // The creator owns the company (migration 006).
+        await client.query('UPDATE companies SET owner_id = $1 WHERE id = $2', [user.id, company.id]);
+      }
       await client.query('COMMIT');
 
       await logActivity({
@@ -146,24 +151,21 @@ export const authService = {
     }
 
     const companyResult = await query(
-      'SELECT id, name, identifier, created_at FROM companies WHERE id = $1',
+      `SELECT ${COMPANY_COLUMNS} FROM companies WHERE id = $1`,
       [row.company_id]
     );
     const user = mapUser(row);
     return {
       token: signToken(user),
       user,
-      company: companyResult.rows[0] || null,
+      company: mapCompany(companyResult.rows[0]),
     };
   },
 
   async getCurrentUser(userId) {
     const result = await query(
-      `SELECT u.id, u.company_id, u.username, u.email, u.role, u.membership_status,
-              c.id AS company_id_full, c.name AS company_name, c.identifier AS company_identifier
-       FROM users u
-       LEFT JOIN companies c ON c.id = u.company_id
-       WHERE u.id = $1`,
+      `SELECT id, company_id, username, email, role, membership_status
+       FROM users WHERE id = $1`,
       [userId]
     );
     if (result.rowCount === 0) {
@@ -171,11 +173,14 @@ export const authService = {
     }
     const row = result.rows[0];
     const user = mapUser(row);
-    return {
-      user,
-      company: row.company_id_full
-        ? { id: row.company_id_full, name: row.company_name, identifier: row.company_identifier }
-        : null,
-    };
+    let company = null;
+    if (row.company_id) {
+      const companyResult = await query(
+        `SELECT ${COMPANY_COLUMNS} FROM companies WHERE id = $1`,
+        [row.company_id]
+      );
+      company = mapCompany(companyResult.rows[0]);
+    }
+    return { user, company };
   },
 };
