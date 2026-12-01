@@ -42,7 +42,7 @@ invoicesRouter.get(
         page: 1,
         limit: 100,
       });
-      const result = await invoicesService.listInvoices(filters);
+      const result = await invoicesService.listInvoices(req.user.company_id, filters);
       const csv = invoicesService.buildCsvExport(result.data);
 
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -63,7 +63,7 @@ invoicesRouter.get(
   async (req, res, next) => {
     try {
       const filters = listInvoicesQuerySchema.parse(req.query);
-      const result = await invoicesService.listInvoices(filters);
+      const result = await invoicesService.listInvoices(req.user.company_id, filters);
       res.json(result);
     } catch (err) {
       next(err);
@@ -77,7 +77,7 @@ invoicesRouter.get(
   async (req, res, next) => {
     try {
       const { id } = invoiceIdParamSchema.parse(req.params);
-      const invoice = await invoicesService.getInvoiceById(id);
+      const invoice = await invoicesService.getInvoiceById(req.user.company_id, id);
       res.json({ data: invoice });
     } catch (err) {
       next(err);

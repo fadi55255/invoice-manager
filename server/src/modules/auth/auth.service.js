@@ -95,6 +95,10 @@ export const authService = {
         [company.id, data.username.trim(), data.email.trim().toLowerCase(), password_hash, role, status]
       );
       const user = mapUser(userResult.rows[0]);
+      if (data.mode === 'create_business') {
+        // The creator owns the company (migration 006).
+        await client.query('UPDATE companies SET owner_id = $1 WHERE id = $2', [user.id, company.id]);
+      }
       await client.query('COMMIT');
 
       await logActivity({

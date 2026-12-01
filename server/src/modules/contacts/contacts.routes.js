@@ -24,7 +24,10 @@ contactsRouter.get(
   async (req, res, next) => {
     try {
       const filters = listContactsQuerySchema.parse(req.query);
-      const result = await contactsService.listContacts(filters);
+      const result = await contactsService.listContacts(
+        req.user.company_id,
+        filters
+      );
       res.json(result);
     } catch (err) {
       next(err);
@@ -38,7 +41,10 @@ contactsRouter.get(
   async (req, res, next) => {
     try {
       const { id } = uuidParamSchema.parse(req.params);
-      const contact = await contactsService.getContactById(id);
+      const contact = await contactsService.getContactById(
+        req.user.company_id,
+        id
+      );
       res.json({ data: contact });
     } catch (err) {
       next(err);

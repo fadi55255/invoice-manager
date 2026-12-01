@@ -19,10 +19,15 @@ function mapRow(row) {
   };
 }
 
+// Company isolation: every query below is filtered by company_id.
+// A contact of another company behaves exactly like a contact that does not exist.
 export const contactsRepository = {
   async list(filters) {
-    const conditions = [];
-    const params = [];
+    if (!filters.companyId) {
+      throw new Error('contactsRepository.list requires filters.companyId');
+    }
+    const params = [filters.companyId];
+    const conditions = ['c.company_id = $1'];
 
     if (filters.archived === 'false') {
       conditions.push('c.is_archived = FALSE');
@@ -48,8 +53,7 @@ export const contactsRepository = {
       );
     }
 
-    const whereClause =
-      conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const whereClause = `WHERE ${conditions.join(' AND ')}`;
 
     const countResult = await query(
       `SELECT COUNT(*)::text AS total FROM contacts c ${whereClause}`,
@@ -67,7 +71,7 @@ export const contactsRepository = {
          c.*,
          COUNT(i.id) FILTER (WHERE i.status <> 'void') AS invoice_count
        FROM contacts c
-       LEFT JOIN invoices i ON i.contact_id = c.id
+       LEFT JOIN invoices i ON i.contact_id = c.id AND i.company_id = c.company_id
        ${whereClause}
        GROUP BY c.id
        ORDER BY c.created_at DESC
@@ -81,11 +85,16 @@ export const contactsRepository = {
          COUNT(*) FILTER (WHERE is_archived = FALSE AND type = 'client')::text AS clients,
          COUNT(*) FILTER (WHERE is_archived = FALSE AND type = 'fournisseur')::text AS fournisseurs,
          COUNT(*) FILTER (WHERE is_archived = TRUE)::text AS archived
-       FROM contacts`
+       FROM contacts
+       WHERE company_id = $1`,
+      [filters.companyId]
     );
 
     const citiesResult = await query(
-      `SELECT DISTINCT city FROM contacts WHERE trim(city) <> '' ORDER BY city ASC`
+      `SELECT DISTINCT city FROM contacts
+       WHERE company_id = $1 AND trim(city) <> ''
+       ORDER BY city ASC`,
+      [filters.companyId]
     );
 
     const tc = tabCountsResult.rows[0];
@@ -108,37 +117,38 @@ export const contactsRepository = {
     };
   },
 
-  async findById(id) {
+  async findById(companyId, id) {
     const result = await query(
       `SELECT
          c.*,
          COUNT(i.id) FILTER (WHERE i.status <> 'void') AS invoice_count
        FROM contacts c
-       LEFT JOIN invoices i ON i.contact_id = c.id
-       WHERE c.id = $1
+       LEFT JOIN invoices i ON i.contact_id = c.id AND i.company_id = c.company_id
+       WHERE c.company_id = $1 AND c.id = $2
        GROUP BY c.id`,
-      [id]
+      [companyId, id]
     );
     return result.rows[0] ? mapRow(result.rows[0]) : null;
   },
 
-  async findActiveByEmail(email, excludeId) {
-    const params = [email.toLowerCase()];
-    let sql = `SELECT id FROM contacts WHERE LOWER(email) = $1 AND is_archived = FALSE`;
+  async findActiveByEmail(companyId, email, excludeId) {
+    const params = [companyId, email.toLowerCase()];
+    let sql = `SELECT id FROM contacts
+               WHERE company_id = $1 AND LOWER(email) = $2 AND is_archived = FALSE`;
     if (excludeId) {
       params.push(excludeId);
-      sql += ` AND id <> $2`;
+      sql += ` AND id <> $3`;
     }
     const result = await query(sql, params);
     return result.rows[0] ?? null;
   },
 
-  async create(input, actorId) {
+  async create(companyId, input, actorId) {
     const result = await query(
       `INSERT INTO contacts (
-         type, name, email, phone, nif, address, city, postal_code, created_by, updated_by
+         type, name, email, phone, nif, address, city, postal_code, created_by, updated_by, company_id
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10)
        RETURNING *, 0 AS invoice_count`,
       [
         input.type,
@@ -150,12 +160,13 @@ export const contactsRepository = {
         input.city,
         input.postalCode,
         actorId ?? null,
+        companyId,
       ]
     );
     return mapRow(result.rows[0]);
   },
 
-  async update(id, input, actorId) {
+  async update(companyId, id, input, actorId) {
     const columnMap = {
       type: 'type',
       name: 'name',
@@ -184,16 +195,18 @@ export const contactsRepository = {
     }
 
     if (setClauses.length === 0) {
-      return this.findById(id);
+      return this.findById(companyId, id);
     }
 
     params.push(id);
     const idParam = `$${params.length}`;
+    params.push(companyId);
+    const companyParam = `$${params.length}`;
 
     const result = await query(
       `UPDATE contacts
        SET ${setClauses.join(', ')}
-       WHERE id = ${idParam}
+       WHERE id = ${idParam} AND company_id = ${companyParam}
        RETURNING *,
          (SELECT COUNT(*) FROM invoices i WHERE i.contact_id = contacts.id AND i.status <> 'void') AS invoice_count`,
       params
@@ -202,16 +215,16 @@ export const contactsRepository = {
     return result.rows[0] ? mapRow(result.rows[0]) : null;
   },
 
-  async setArchived(id, archived, actorId) {
+  async setArchived(companyId, id, archived, actorId) {
     const result = await query(
       `UPDATE contacts
        SET is_archived = $1,
            archived_at = CASE WHEN $1 THEN NOW() ELSE NULL END,
            updated_by = COALESCE($2, updated_by)
-       WHERE id = $3
+       WHERE id = $3 AND company_id = $4
        RETURNING *,
          (SELECT COUNT(*) FROM invoices i WHERE i.contact_id = contacts.id AND i.status <> 'void') AS invoice_count`,
-      [archived, actorId ?? null, id]
+      [archived, actorId ?? null, id, companyId]
     );
     return result.rows[0] ? mapRow(result.rows[0]) : null;
   },

@@ -39,34 +39,37 @@ const SORT_COLUMNS = {
   number: 'i.number',
 };
 
+// Company isolation: every query below is filtered by company_id.
+// An invoice of another company behaves exactly like an invoice that does not exist.
 export const invoicesRepository = {
-  async createDraft(data, userId) {
+  async createDraft(companyId, data, userId) {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
 
-      // The contact must exist, be active and match the invoice direction.
+      // The contact must exist in THIS company, be active and match the invoice direction.
       const contactType = data.direction === 'achat' ? 'fournisseur' : 'client';
       const contact = await client.query(
-        'SELECT id FROM contacts WHERE id = $1 AND type = $2 AND is_archived = FALSE',
-        [data.contactId, contactType]
+        `SELECT id FROM contacts
+         WHERE id = $1 AND type = $2 AND is_archived = FALSE AND company_id = $3`,
+        [data.contactId, contactType, companyId]
       );
       if (contact.rowCount === 0) {
         await client.query('ROLLBACK');
         return null;
       }
 
-      const number = await nextInvoiceNumber(client, data.direction, data.issueDate);
+      const number = await nextInvoiceNumber(client, data.direction, data.issueDate, companyId);
 
       // "balance" is computed by the database.
       const { rows } = await client.query(
         `INSERT INTO invoices
            (number, contact_id, direction, issue_date, due_date, status,
-            subtotal, tax_total, total, notes, created_by, updated_by)
-         VALUES ($1, $2, $3, $4, $5, 'draft', $6, $7, $8, $9, $10, $10)
+            subtotal, tax_total, total, notes, created_by, updated_by, company_id)
+         VALUES ($1, $2, $3, $4, $5, 'draft', $6, $7, $8, $9, $10, $10, $11)
          RETURNING id`,
         [number, data.contactId, data.direction, data.issueDate, data.dueDate,
-          data.subtotal, data.tax, data.total, data.notes, userId]
+          data.subtotal, data.tax, data.total, data.notes, userId, companyId]
       );
       const id = rows[0].id;
 
@@ -90,20 +93,25 @@ export const invoicesRepository = {
     }
   },
 
-  async syncOverdueStatuses() {
+  async syncOverdueStatuses(companyId) {
     const result = await query(
       `UPDATE invoices
        SET status = 'overdue'
-       WHERE status IN ('sent', 'partially_paid')
+       WHERE company_id = $1
+         AND status IN ('sent', 'partially_paid')
          AND due_date < CURRENT_DATE
-         AND balance > 0`
+         AND balance > 0`,
+      [companyId]
     );
     return result.rowCount ?? 0;
   },
 
   async list(filters) {
-    const conditions = [];
-    const params = [];
+    if (!filters.companyId) {
+      throw new Error('invoicesRepository.list requires filters.companyId');
+    }
+    const params = [filters.companyId];
+    const conditions = ['i.company_id = $1'];
 
     if (filters.statuses && filters.statuses.length > 0) {
       params.push(filters.statuses);
@@ -150,8 +158,7 @@ export const invoicesRepository = {
       conditions.push(`i.issue_date >= CURRENT_DATE - INTERVAL '3 months'`);
     }
 
-    const whereClause =
-      conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const whereClause = `WHERE ${conditions.join(' AND ')}`;
 
     const countRes = await query(
       `SELECT COUNT(*)::text AS total
@@ -208,7 +215,9 @@ export const invoicesRepository = {
          COUNT(*) FILTER (WHERE status = 'paid')::text           AS paid_count,
          COUNT(*) FILTER (WHERE status = 'overdue')::text        AS overdue_count,
          COUNT(*) FILTER (WHERE status = 'void')::text           AS void_count
-       FROM invoices`
+       FROM invoices
+       WHERE company_id = $1`,
+      [filters.companyId]
     );
 
     const s = summaryRes.rows[0];
@@ -239,7 +248,7 @@ export const invoicesRepository = {
     };
   },
 
-  async findByIdWithDetails(id) {
+  async findByIdWithDetails(companyId, id) {
     const invRes = await query(
       `SELECT
          i.id, i.number, i.contact_id, c.name AS contact_name, c.email AS contact_email,
@@ -247,9 +256,10 @@ export const invoicesRepository = {
          i.paid_amount, i.balance, i.status, i.void_reason
        FROM invoices i
        JOIN contacts c ON c.id = i.contact_id
-       WHERE i.id = $1`,
-      [id]
+       WHERE i.id = $1 AND i.company_id = $2`,
+      [id, companyId]
     );
+    // Not found OR belongs to another company: same answer, nothing leaks.
     if (!invRes.rows[0]) return null;
 
     const [itemsRes, paymentsRes] = await Promise.all([
