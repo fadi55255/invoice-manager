@@ -1,0 +1,134 @@
+// Member 5 — edit / delete a draft invoice. Every rule is enforced here, not in the UI.
+import { pool } from '../../config/pool.js';
+import { AppError } from '../../shared/errors.js';
+import { computeInvoice } from './invoice.calculations.js';
+
+const NOT_DRAFT_MSG = 'Seules les factures en brouillon peuvent être modifiées ou supprimées.';
+
+// pg returns DATE columns as local-midnight JS Dates -> back to 'YYYY-MM-DD'
+const toYmd = (d) =>
+  d instanceof Date
+    ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    : String(d).slice(0, 10);
+
+async function inTransaction(fn) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+// Locks the row so two people cannot edit/send the same draft at the same time.
+async function lockDraft(client, id) {
+  const { rows } = await client.query('SELECT * FROM invoices WHERE id = $1 FOR UPDATE', [id]);
+  const invoice = rows[0];
+  if (!invoice) throw new AppError(404, 'Facture introuvable.', 'INVOICE_NOT_FOUND');
+  if (invoice.status !== 'draft') throw new AppError(409, NOT_DRAFT_MSG, 'INVOICE_NOT_DRAFT');
+  return invoice;
+}
+
+function logActivity(client, id, action, user, metadata = {}) {
+  return client.query(
+    `INSERT INTO activity_logs (entity_type, entity_id, action, actor_id, actor_email, actor_role, metadata)
+     VALUES ('invoice', $1, $2, $3, $4, $5, $6::jsonb)`,
+    [id, action, user.id, user.email, user.role, JSON.stringify(metadata)]
+  );
+}
+
+export async function updateDraft(id, body, user) {
+  await inTransaction(async (client) => {
+    const current = await lockDraft(client, id);
+
+    const contactId = body.contactId ?? current.contact_id;
+    const issueDate = body.issueDate ?? toYmd(current.issue_date);
+    const dueDate = body.dueDate ?? toYmd(current.due_date);
+    if (dueDate < issueDate) {
+      throw new AppError(400, "L'échéance ne peut pas précéder la date d'émission.", 'INVALID_DATES');
+    }
+
+    if (body.contactId) {
+      const c = await client.query('SELECT 1 FROM contacts WHERE id = $1 AND is_archived = false', [contactId]);
+      if (!c.rowCount) throw new AppError(400, 'Contact introuvable ou archivé.', 'INVALID_CONTACT');
+    }
+
+    // Totals always come from the shared calculator, never from the client.
+    const calc = computeInvoice(body.items);
+
+    await client.query(
+      `UPDATE invoices
+          SET contact_id = $1, issue_date = $2, due_date = $3, notes = $4,
+              subtotal = $5, tax_total = $6, total = $7, updated_by = $8, updated_at = NOW()
+        WHERE id = $9`,
+      [contactId, issueDate, dueDate, body.notes ?? current.notes, calc.subtotal, calc.tax, calc.total, user.id, id]
+    );
+
+    // line_total / line_tax are generated columns: do not insert them.
+    await client.query('DELETE FROM invoice_items WHERE invoice_id = $1', [id]);
+    for (const [i, it] of body.items.entries()) {
+      await client.query(
+        `INSERT INTO invoice_items (invoice_id, description, quantity, unit_price, tax_rate, sort_order)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [id, it.description, it.quantity, it.unitPrice, it.taxRate, i]
+      );
+    }
+
+    await logActivity(client, id, 'draft_updated', user, { number: current.number, total: calc.total });
+  });
+
+  return getDraftEditorData(id);
+}
+
+export async function deleteDraft(id, user) {
+  await inTransaction(async (client) => {
+    const current = await lockDraft(client, id);
+    await client.query('DELETE FROM invoices WHERE id = $1', [id]); // invoice_items cascade
+    await logActivity(client, id, 'draft_deleted', user, { number: current.number });
+  });
+}
+
+// Everything the edit screen needs, in one call (own SQL: independent from invoices.service.js).
+export async function getDraftEditorData(id) {
+  const inv = await pool.query(
+    `SELECT id, number, status, direction, contact_id,
+            to_char(issue_date, 'YYYY-MM-DD') AS issue_date,
+            to_char(due_date, 'YYYY-MM-DD') AS due_date,
+            notes, subtotal, tax_total, total, paid_amount, balance
+       FROM invoices WHERE id = $1`,
+    [id]
+  );
+  const i = inv.rows[0];
+  if (!i) throw new AppError(404, 'Facture introuvable.', 'INVOICE_NOT_FOUND');
+
+  const items = await pool.query(
+    `SELECT description, quantity, unit_price, tax_rate, line_total, line_tax
+       FROM invoice_items WHERE invoice_id = $1 ORDER BY sort_order, id`,
+    [id]
+  );
+  const contacts = await pool.query(
+    `SELECT id, name, type FROM contacts WHERE is_archived = false OR id = $1 ORDER BY name`,
+    [i.contact_id]
+  );
+  const n = (v) => Number(v ?? 0);
+
+  return {
+    invoice: {
+      id: i.id, number: i.number, status: i.status, direction: i.direction,
+      contactId: i.contact_id, issueDate: i.issue_date, dueDate: i.due_date, notes: i.notes,
+      subtotal: n(i.subtotal), taxTotal: n(i.tax_total), total: n(i.total),
+      paidAmount: n(i.paid_amount), balance: n(i.balance),
+      items: items.rows.map((r) => ({
+        description: r.description, quantity: n(r.quantity), unitPrice: n(r.unit_price),
+        taxRate: n(r.tax_rate), lineTotal: n(r.line_total), lineTax: n(r.line_tax),
+      })),
+    },
+    contacts: contacts.rows,
+  };
+}
