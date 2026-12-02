@@ -1,3 +1,7 @@
+/**
+ * Sidebar.jsx — Responsive navigation sidebar displaying primary app routes,
+ * current business/user summary, and a logout button.
+ */
 import { NavLink } from 'react-router-dom';
 import {
   LayoutGrid,
@@ -7,8 +11,12 @@ import {
   Settings,
   LogOut,
   X,
+  Building2,
+  UserCog,
+  Copy,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { ROLE_LABELS } from '../utils/permissions';
 
 const navItems = [
   { label: 'Tableau de bord', to: '/dashboard', icon: LayoutGrid },
@@ -40,10 +48,15 @@ function SidebarLink({ label, to, icon: Icon, onClick }) {
 }
 
 export default function Sidebar({ isOpen, onClose }) {
-  const { user, logout } = useAuth();
+  const { user, company, logout, can } = useAuth();
 
   const displayName = user?.fullName || user?.name || user?.username || 'Sara Benali';
-  const role = user?.role || 'Admin';
+  const role = ROLE_LABELS[user?.role] || user?.role || '';
+  const navigationItems = [
+    ...navItems,
+    ...(can('members.read') ? [{ label: 'Utilisateurs', to: '/users', icon: UserCog }] : []),
+    { label: 'Entreprise & Équipe', to: '/business/team', icon: Building2 },
+  ];
 
   return (
     <>
@@ -80,13 +93,36 @@ export default function Sidebar({ isOpen, onClose }) {
 
         {/* Main navigation */}
         <nav className="shrink-0 px-[18px] space-y-1.5">
-          {navItems.map((item) => (
+          {navigationItems.map((item) => (
             <SidebarLink key={item.to} {...item} onClick={onClose} />
           ))}
         </nav>
 
         {/* Bottom section: at the end of the sidebar */}
         <div className="mt-auto shrink-0 px-[18px] pt-6 pb-4">
+          {company && (
+            <div className="mb-3 px-3 py-2.5 rounded-xl bg-[#F5F5F7] border border-[#ECEEF2]">
+              <div className="flex items-center gap-2 min-w-0">
+                {company.logoUrl && (
+                  <img
+                    src={company.logoUrl}
+                    alt=""
+                    className="w-6 h-6 rounded-md object-contain bg-white border border-[#ECEEF2] shrink-0"
+                  />
+                )}
+                <p className="text-[12.5px] font-semibold text-[#1A1D26] truncate">{company.name}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigator.clipboard?.writeText(company.identifier)}
+                className="mt-1 flex items-center gap-1.5 text-[11.5px] font-semibold text-[#6B5CE7]"
+                title="Copier l’identifiant"
+              >
+                <Copy size={12} />
+                <span>{company.identifier}</span>
+              </button>
+            </div>
+          )}
           <div className="space-y-1">
             <SidebarLink label="Paramètres" to="/settings" icon={Settings} onClick={onClose} />
             <button

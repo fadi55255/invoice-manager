@@ -11,7 +11,16 @@ import {
 } from 'lucide-react';
 import { AvatarInitial, ContactTypeBadge } from '../components/Badges';
 
-export function ContactsList({ contacts, onAddNew, onEdit, onToggleArchive }) {
+export function ContactsList({
+  contacts,
+  onAddNew,
+  onEdit,
+  onToggleArchive,
+  // Role permissions (see utils/permissions.js): hide what the role cannot use.
+  canCreate = true,
+  canEdit = true,
+  canArchive = true,
+}) {
   const [activeTab, setActiveTab] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCity, setSelectedCity] = useState('all');
@@ -83,14 +92,16 @@ export function ContactsList({ contacts, onAddNew, onEdit, onToggleArchive }) {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onAddNew}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#7B6EF6] to-[#9889FB] text-white text-[13px] font-medium shadow-[0_4px_12px_rgba(123,110,246,0.28)] hover:opacity-95 transition-opacity"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Ajouter un contact</span>
-        </button>
+        {canCreate && (
+          <button
+            type="button"
+            onClick={onAddNew}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#7B6EF6] to-[#9889FB] text-white text-[13px] font-medium shadow-[0_4px_12px_rgba(123,110,246,0.28)] hover:opacity-95 transition-opacity"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Ajouter un contact</span>
+          </button>
+        )}
       </div>
 
       <h1 className="text-[22px] font-bold tracking-tight text-[#1A1D26]">
@@ -214,30 +225,34 @@ export function ContactsList({ contacts, onAddNew, onEdit, onToggleArchive }) {
                         >
                           <Eye className="w-4 h-4" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => onEdit(contact)}
-                          title="Modifier"
-                          className="p-1.5 rounded-lg hover:bg-[#F3F4F8] hover:text-[#6B5CE7] transition-colors"
-                        >
-                          <Pencil className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onToggleArchive(contact.id)}
-                          title={
-                            contact.archived
-                              ? 'Restaurer ce contact'
-                              : 'Archiver ce contact'
-                          }
-                          className="p-1.5 rounded-lg hover:bg-[#FDECEC] hover:text-[#DC2626] transition-colors"
-                        >
-                          {contact.archived ? (
-                            <RotateCcw className="w-4 h-4" />
-                          ) : (
-                            <Trash2 className="w-4 h-4" />
-                          )}
-                        </button>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            onClick={() => onEdit(contact)}
+                            title="Modifier"
+                            className="p-1.5 rounded-lg hover:bg-[#F3F4F8] hover:text-[#6B5CE7] transition-colors"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                        )}
+                        {canArchive && (
+                          <button
+                            type="button"
+                            onClick={() => onToggleArchive(contact.id)}
+                            title={
+                              contact.archived
+                                ? 'Restaurer ce contact'
+                                : 'Archiver ce contact'
+                            }
+                            className="p-1.5 rounded-lg hover:bg-[#FDECEC] hover:text-[#DC2626] transition-colors"
+                          >
+                            {contact.archived ? (
+                              <RotateCcw className="w-4 h-4" />
+                            ) : (
+                              <Trash2 className="w-4 h-4" />
+                            )}
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -327,17 +342,19 @@ export function ContactsList({ contacts, onAddNew, onEdit, onToggleArchive }) {
               >
                 Fermer
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const target = previewContact;
-                  setPreviewContact(null);
-                  onEdit(target);
-                }}
-                className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#7B6EF6] to-[#9889FB] text-white text-[13px] font-medium"
-              >
-                Modifier
-              </button>
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = previewContact;
+                    setPreviewContact(null);
+                    onEdit(target);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#7B6EF6] to-[#9889FB] text-white text-[13px] font-medium"
+                >
+                  Modifier
+                </button>
+              )}
             </div>
           </div>
         </div>

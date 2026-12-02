@@ -8,40 +8,35 @@ export const authRouter = Router();
 
 authRouter.post('/register', async (req, res, next) => {
   try {
-    const input = registerSchema.parse({
+    const data = registerSchema.parse({
       ...req.body,
-      mode:
-        req.body.mode ||
-        (req.body.businessName
-          ? 'create_business'
-          : req.body.businessIdentifier
-            ? 'join_business'
-            : undefined),
+      mode: req.body.mode || (req.body.businessName ? 'create_business' : req.body.businessIdentifier ? 'join_business' : undefined),
       business_name: req.body.business_name ?? req.body.businessName,
-      business_identifier:
-        req.body.business_identifier ?? req.body.businessIdentifier,
+      business_identifier: req.body.business_identifier ?? req.body.businessIdentifier,
     });
-    const result = await authService.register(input);
+    const result = await authService.register(data);
     res.status(result.status === 'pending' ? 202 : 201).json(result);
-  } catch (error) {
-    next(error);
+  } catch (err) {
+    next(err);
   }
 });
 
 authRouter.post('/login', async (req, res, next) => {
   try {
-    const input = loginSchema.parse(req.body);
-    res.json(await authService.login(input));
-  } catch (error) {
-    next(error);
+    const data = loginSchema.parse(req.body);
+    const result = await authService.login(data);
+    res.json(result);
+  } catch (err) {
+    next(err);
   }
 });
 
 authRouter.get('/me', authenticate, async (req, res, next) => {
   try {
-    res.json(await authService.getCurrentUser(req.user.id));
-  } catch (error) {
-    next(error);
+    const result = await authService.getCurrentUser(req.user.id);
+    res.json(result);
+  } catch (err) {
+    next(err);
   }
 });
 
@@ -54,7 +49,7 @@ authRouter.post('/logout', authenticate, async (req, res, next) => {
       actor: req.user,
     });
     res.json({ success: true, message: 'Déconnexion effectuée.' });
-  } catch (error) {
-    next(error);
+  } catch (err) {
+    next(err);
   }
 });

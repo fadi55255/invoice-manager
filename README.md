@@ -48,7 +48,7 @@ SE-project/
 └── server/                         # Node.js + Express REST API
     ├── .env.example
     ├── package.json
-    ├── prisma/                     # Database schema, migrations & seed script
+    ├── databases/                  # Raw SQL migrations and seed scripts
     └── src/
         ├── index.js                # Server & scheduler entry point
         ├── app.js                  # Express app & route mounting
@@ -80,13 +80,10 @@ SE-project/
    npm install
    cp .env.example .env
    ```
-   Edit `server/.env` with your PostgreSQL connection string (`DATABASE_URL`), `JWT_SECRET`, and SMTP credentials, then run migrations and start the server:
-   ```bash
-   npx prisma migrate dev
-   npm run dev
-   ```
+   Edit `server/.env` with your PostgreSQL connection string (`DATABASE_URL`), `JWT_SECRET`, and SMTP credentials.
+   For a new database, run the queries in `/server/databases/sql` to copy the project's database structure.
 
-3. **Start the frontend**
+4. **Start the frontend**
    ```bash
    cd ../client
    npm install
@@ -95,3 +92,8 @@ SE-project/
    ```
 
 The application will be available at `http://localhost:5173`.
+
+## Documentation
+
+- [Database setup (Supabase) and migrations](docs/DATABASE_SETUP.md)
+- [Role permission table](docs/PERMISSIONS.md)
