@@ -1,5 +1,7 @@
-const API_BASE =
-  import.meta.env.VITE_API_URL?.replace(/\/$/, '') || '/api';
+const configuredApiUrl = import.meta.env.VITE_API_URL?.replace(/\/$/, '');
+const API_BASE = configuredApiUrl
+  ? `${configuredApiUrl}${configuredApiUrl.endsWith('/api') ? '' : '/api'}`
+  : '/api';
 const DEV_ROLE = import.meta.env.VITE_DEV_ROLE || 'admin';
 
 export class ApiError extends Error {
@@ -11,7 +13,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path, init = {}) {
+export async function request(path, init = {}) {
   const token =
     localStorage.getItem('invoice_manager_token') ||
     localStorage.getItem('token');
@@ -35,6 +37,10 @@ async function request(path, init = {}) {
     } catch {
       // ignore non-json error response
     }
+    if (res.status === 401) {
+      localStorage.removeItem('invoice_manager_token');
+      window.dispatchEvent(new Event('invoice-manager:unauthorized'));
+    }
     throw new ApiError(
       res.status,
       payload.error?.message || `Erreur HTTP ${res.status}`,
@@ -47,6 +53,24 @@ async function request(path, init = {}) {
 }
 
 export const api = {
+  async login(email, password) {
+    return request('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+  },
+  async register(values) {
+    return request('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(values),
+    });
+  },
+  async getCurrentUser() {
+    return request('/auth/me');
+  },
+  async logout() {
+    return request('/auth/logout', { method: 'POST' });
+  },
   async checkHealth() {
     try {
       const res = await request('/health');
@@ -57,8 +81,17 @@ export const api = {
   },
 
   async listContacts() {
-    const res = await request('/contacts?archived=all&limit=100');
-    return res.data;
+    const contacts = [];
+    let page = 1;
+
+    while (true) {
+      const res = await request(
+        `/contacts?archived=false&type=all&limit=100&page=${page}`
+      );
+      contacts.push(...res.data);
+      if (page >= res.pagination.totalPages) return contacts;
+      page += 1;
+    }
   },
 
   async createContact(values) {

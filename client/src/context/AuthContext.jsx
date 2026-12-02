@@ -1,77 +1,133 @@
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
+import { api, ApiError } from '../api/api';
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => {
-    const saved = localStorage.getItem('mock_user');
-    return saved ? JSON.parse(saved) : null;
-  });
+  const [user, setUser] = useState(null);
+  const [company, setCompany] = useState(null);
+  const [token, setToken] = useState(() =>
+    localStorage.getItem('invoice_manager_token')
+  );
+  const [loading, setLoading] = useState(true);
 
-  // Mock login — replace body with axios.post('/api/auth/login') later
-  const login = async (email, password) => {
-    if (!email || !password) throw new Error('Email and password are required.');
-    const mockUser = {
-      id: 1,
-      username: email.split('@')[0],
-      email,
-      role: 'Admin',
-      businessName: 'Acme Corp',
-      businessIdentifier: 'BIZ-8492',
-      status: 'active',
+  useEffect(() => {
+    let cancelled = false;
+
+    async function hydrate() {
+      if (!token) {
+        setLoading(false);
+        return;
+      }
+
+      try {
+        const result = await api.getCurrentUser();
+        if (!cancelled) {
+          setUser(result.user);
+          setCompany(result.company);
+        }
+      } catch (error) {
+        if (!cancelled && error instanceof ApiError && error.status === 401) {
+          localStorage.removeItem('invoice_manager_token');
+          setToken(null);
+          setUser(null);
+          setCompany(null);
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+
+    hydrate();
+    return () => {
+      cancelled = true;
     };
-    localStorage.setItem('mock_user', JSON.stringify(mockUser));
-    setUser(mockUser);
-    return mockUser;
-  };
+  }, [token]);
 
-  // Mock register — supports creating a business (Admin) or requesting to join (Pending)
-  const register = async ({ username, email, password, mode, businessName, businessIdentifier }) => {
-    if (!username || !email || !password) {
-      throw new Error('Username, email, and password are required.');
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      setToken(null);
+      setUser(null);
+      setCompany(null);
+    };
+
+    window.addEventListener('invoice-manager:unauthorized', handleUnauthorized);
+    return () =>
+      window.removeEventListener(
+        'invoice-manager:unauthorized',
+        handleUnauthorized
+      );
+  }, []);
+
+  const login = async (email, password) => {
+    const result = await api.login(email, password);
+    if (result.status === 'pending') {
+      setUser(null);
+      setCompany(result.company);
+      return result;
     }
 
-    if (mode === 'create') {
-      if (!businessName?.trim()) {
-        throw new Error('Please enter a business name.');
-      }
-      const generatedIdentifier = `BIZ-${Math.floor(1000 + Math.random() * 9000)}`;
-      const mockUser = {
-        id: 1,
-        username: username.trim(),
-        email: email.trim(),
-        role: 'Admin',
-        businessName: businessName.trim(),
-        businessIdentifier: generatedIdentifier,
-        status: 'active',
-      };
-      localStorage.setItem('mock_user', JSON.stringify(mockUser));
-      setUser(mockUser);
-      return mockUser;
-    } else {
-      if (!businessIdentifier?.trim()) {
-        throw new Error('Please enter a valid Business Identifier.');
-      }
-      // Pending approval: do not log into dashboard yet, return pending state
+    localStorage.setItem('invoice_manager_token', result.token);
+    setToken(result.token);
+    setUser(result.user);
+    setCompany(result.company);
+    return result;
+  };
+
+  const register = async ({
+    username,
+    email,
+    password,
+    mode,
+    businessName,
+    businessIdentifier,
+  }) => {
+    const result = await api.register({
+      username,
+      email,
+      password,
+      mode: mode === 'create' ? 'create_business' : 'join_business',
+      businessName,
+      businessIdentifier,
+    });
+
+    if (result.status === 'pending') {
+      setUser(null);
+      setCompany(result.company);
       return {
-        username: username.trim(),
-        email: email.trim(),
-        businessIdentifier: businessIdentifier.trim().toUpperCase(),
-        status: 'pending',
+        ...result,
+        businessIdentifier: result.company?.identifier,
       };
     }
+
+    localStorage.setItem('invoice_manager_token', result.token);
+    setToken(result.token);
+    setUser(result.user);
+    setCompany(result.company);
+    return result;
   };
 
-  const logout = () => {
-    localStorage.removeItem('mock_user');
-    setUser(null);
+  const logout = async () => {
+    try {
+      await api.logout();
+    } catch {
+      // The local session is cleared even if the API is unavailable.
+    } finally {
+      localStorage.removeItem('invoice_manager_token');
+      setToken(null);
+      setUser(null);
+      setCompany(null);
+    }
   };
 
   return (
-    <AuthContext.Provider value={{ user, login, register, logout }}>
+    <AuthContext.Provider
+      value={{ user, company, token, loading, login, register, logout }}
+    >
       {children}
     </AuthContext.Provider>
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useAuth = () => useContext(AuthContext);

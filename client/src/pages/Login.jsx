@@ -23,7 +23,11 @@ export default function Login() {
 
     try {
       setLoading(true);
-      await login(email, password);
+      const result = await login(email, password);
+      if (result.status === 'pending') {
+        setError('Your membership is awaiting Admin approval.');
+        return;
+      }
       navigate('/dashboard');
     } catch (err) {
       setError(err.message || 'Failed to sign in.');

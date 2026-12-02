@@ -16,6 +16,7 @@ import { ContactsList } from './pages/ContactsList';
 import { ContactForm } from './pages/ContactForm';
 import { InvoicesList } from './pages/InvoicesList';
 import { api, ApiError } from './api/api';
+import { listInvoices } from './api/invoicesApi';
 import { INITIAL_CONTACTS, INITIAL_INVOICES } from './utils/mockData';
 
 const WorkspaceDataContext = createContext(null);
@@ -216,21 +217,97 @@ function ContactFormRoute() {
 }
 
 function InvoicesListRoute() {
-  const { invoices } = useWorkspaceData();
+  const [invoices, setInvoices] = useState([]);
+  const [contacts, setContacts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [loadError, setLoadError] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadLists() {
+      try {
+        const [loadedInvoices, loadedContacts] = await Promise.all([
+          listInvoices(),
+          api.listContacts(),
+        ]);
+        if (!cancelled) {
+          setInvoices(loadedInvoices);
+          setContacts(loadedContacts);
+          setHasLoaded(true);
+          setLoadError('');
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setLoadError(
+            error instanceof ApiError && error.status === 401
+              ? 'Votre session a expiré. Reconnectez-vous.'
+              : error instanceof ApiError && error.status === 403
+                ? 'Vous n’avez pas accès aux factures ou aux contacts.'
+                : 'Impossible de charger les factures et contacts. Vérifiez que le serveur est démarré.'
+          );
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+
+    loadLists();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const reloadInvoices = async () => {
+    try {
+      const loadedInvoices = await listInvoices();
+      setInvoices(loadedInvoices);
+      setLoadError('');
+    } catch (error) {
+      setLoadError(
+        error instanceof ApiError && error.status === 401
+          ? 'Votre session a expiré. Reconnectez-vous.'
+          : error instanceof ApiError && error.status === 403
+            ? 'Vous n’avez pas accès aux factures.'
+            : 'Impossible d’actualiser les factures. Vérifiez que le serveur est démarré.'
+      );
+    }
+  };
+
+  if (loading) {
+    return <p className="text-[14px] text-[#6B7280]">Chargement des factures...</p>;
+  }
 
   return (
-    <InvoicesList
-      invoices={invoices}
-      onCreateInvoice={() => alert('Route /invoices/new à brancher')}
-      onEditInvoice={(inv) =>
-        alert(`Édition du brouillon ${inv.number} à brancher`)
-      }
-    />
+    <>
+      {loadError && (
+        <div
+          role="alert"
+          className="mb-4 rounded-xl border border-[#F5C2C2] bg-[#FDECEC] px-4 py-3 text-[13px] text-[#B91C1C]"
+        >
+          {loadError}
+        </div>
+      )}
+      {hasLoaded && (
+        <InvoicesList
+          invoices={invoices}
+          contacts={contacts}
+          onInvoiceCreated={reloadInvoices}
+          onInvoiceReplaced={reloadInvoices}
+          onCreateInvoice={() => alert('Route /invoices/new à brancher')}
+          onEditInvoice={(inv) =>
+            alert(`Édition du brouillon ${inv.number} à brancher`)
+          }
+        />
+      )}
+    </>
   );
 }
 
 function ProtectedRoute({ children }) {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
+  if (loading) return null;
   return user ? children : <Navigate to="/login" replace />;
 }
 
