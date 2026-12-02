@@ -81,8 +81,9 @@ SE-project/
    cp .env.example .env
    ```
    Edit `server/.env` with your PostgreSQL connection string (`DATABASE_URL`), `JWT_SECRET`, and SMTP credentials.
+   For a new database, run the queries in `/server/databases/sql` to copy the project's database structure.
 
-3. **Start the frontend**
+4. **Start the frontend**
    ```bash
    cd ../client
    npm install
