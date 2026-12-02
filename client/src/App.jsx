@@ -1,7 +1,3 @@
-/**
- * App.jsx — Root React application component configuring AuthProvider, React Router
- * public/protected routes, and WorkspaceDataProvider (live API with mock fallback).
- */
 import { createContext, useContext, useEffect, useState } from 'react';
 import {
   BrowserRouter,
@@ -20,10 +16,8 @@ import { ContactsList } from './pages/ContactsList';
 import { ContactForm } from './pages/ContactForm';
 import { InvoicesList } from './pages/InvoicesList';
 import { api, ApiError } from './api/api';
+import { listInvoices } from './api/invoicesApi';
 import { INITIAL_CONTACTS, INITIAL_INVOICES } from './utils/mockData';
-import PendingApproval from './pages/PendingApproval';
-import TeamPage from './pages/TeamPage';
-import CompanySettings from './pages/CompanySettings';
 
 const WorkspaceDataContext = createContext(null);
 
@@ -166,7 +160,6 @@ function ApiNoticeBanner() {
 
 function ContactsListRoute() {
   const navigate = useNavigate();
-  const { can } = useAuth();
   const { contacts, setApiNotice, toggleArchiveContact } = useWorkspaceData();
 
   return (
@@ -183,9 +176,6 @@ function ContactsListRoute() {
           navigate(`/contacts/${contact.id}/edit`);
         }}
         onToggleArchive={toggleArchiveContact}
-        canCreate={can('contacts.create')}
-        canEdit={can('contacts.update')}
-        canArchive={can('contacts.archive')}
       />
     </>
   );
@@ -194,14 +184,8 @@ function ContactsListRoute() {
 function ContactFormRoute() {
   const navigate = useNavigate();
   const { id } = useParams();
-  const { can } = useAuth();
   const { contacts, setApiNotice, saveContact, toggleArchiveContact } =
     useWorkspaceData();
-
-  // A viewer typing /contacts/new in the address bar is sent back to the list.
-  if (!can(id ? 'contacts.update' : 'contacts.create')) {
-    return <Navigate to="/contacts" replace />;
-  }
 
   const editingContact = id ? contacts.find((c) => c.id === id) || null : null;
 
@@ -226,49 +210,105 @@ function ContactFormRoute() {
           setApiNotice(null);
           navigate('/contacts');
         }}
-        onArchive={can('contacts.archive') ? handleArchive : undefined}
+        onArchive={handleArchive}
       />
     </>
   );
 }
 
 function InvoicesListRoute() {
-  const { invoices } = useWorkspaceData();
-  const { can } = useAuth();
+  const [invoices, setInvoices] = useState([]);
+  const [contacts, setContacts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [loadError, setLoadError] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadLists() {
+      try {
+        const [loadedInvoices, loadedContacts] = await Promise.all([
+          listInvoices(),
+          api.listContacts(),
+        ]);
+        if (!cancelled) {
+          setInvoices(loadedInvoices);
+          setContacts(loadedContacts);
+          setHasLoaded(true);
+          setLoadError('');
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setLoadError(
+            error instanceof ApiError && error.status === 401
+              ? 'Votre session a expiré. Reconnectez-vous.'
+              : error instanceof ApiError && error.status === 403
+                ? 'Vous n’avez pas accès aux factures ou aux contacts.'
+                : 'Impossible de charger les factures et contacts. Vérifiez que le serveur est démarré.'
+          );
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+
+    loadLists();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const reloadInvoices = async () => {
+    try {
+      const loadedInvoices = await listInvoices();
+      setInvoices(loadedInvoices);
+      setLoadError('');
+    } catch (error) {
+      setLoadError(
+        error instanceof ApiError && error.status === 401
+          ? 'Votre session a expiré. Reconnectez-vous.'
+          : error instanceof ApiError && error.status === 403
+            ? 'Vous n’avez pas accès aux factures.'
+            : 'Impossible d’actualiser les factures. Vérifiez que le serveur est démarré.'
+      );
+    }
+  };
+
+  if (loading) {
+    return <p className="text-[14px] text-[#6B7280]">Chargement des factures...</p>;
+  }
 
   return (
-    <InvoicesList
-      invoices={invoices}
-      readOnly={!can('invoices.create')}
-      canVoid={can('invoices.void')}
-      onCreateInvoice={() => alert('Route /invoices/new à brancher')}
-      onEditInvoice={(inv) =>
-        alert(`Édition du brouillon ${inv.number} à brancher`)
-      }
-    />
+    <>
+      {loadError && (
+        <div
+          role="alert"
+          className="mb-4 rounded-xl border border-[#F5C2C2] bg-[#FDECEC] px-4 py-3 text-[13px] text-[#B91C1C]"
+        >
+          {loadError}
+        </div>
+      )}
+      {hasLoaded && (
+        <InvoicesList
+          invoices={invoices}
+          contacts={contacts}
+          onInvoiceCreated={reloadInvoices}
+          onInvoiceReplaced={reloadInvoices}
+          onCreateInvoice={() => alert('Route /invoices/new à brancher')}
+          onEditInvoice={(inv) =>
+            alert(`Édition du brouillon ${inv.number} à brancher`)
+          }
+        />
+      )}
+    </>
   );
 }
 
 function ProtectedRoute({ children }) {
   const { user, loading } = useAuth();
   if (loading) return null;
-  if (!user) return <Navigate to="/login" replace />;
-  if (user.membership_status === 'pending') return <Navigate to="/pending" replace />;
-  return children;
-}
-
-/** Renders the page only if the user's role has the permission (see utils/permissions.js). */
-function PermissionRoute({ action, redirectTo = '/dashboard', children }) {
-  const { can } = useAuth();
-  return can(action) ? children : <Navigate to={redirectTo} replace />;
-}
-
-function ProtectedPendingRoute() {
-  const { user, loading } = useAuth();
-  if (loading) return null;
-  if (!user) return <Navigate to="/login" replace />;
-  if (user.membership_status !== 'pending') return <Navigate to="/dashboard" replace />;
-  return <PendingApproval />;
+  return user ? children : <Navigate to="/login" replace />;
 }
 
 function PlaceholderPage({ title, subtitle }) {
@@ -294,12 +334,6 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
-          <Route
-            path="/pending"
-            element={
-              <ProtectedPendingRoute />
-            }
-          />
 
           {/* Protected App Routes with Sidebar */}
           <Route
@@ -336,13 +370,12 @@ export default function App() {
             <Route
               path="/users"
               element={
-                <PermissionRoute action="members.read" redirectTo="/business/team">
-                  <TeamPage />
-                </PermissionRoute>
+                <PlaceholderPage
+                  title="Users & Membership"
+                  subtitle="Approve membership requests, manage roles, and share your Business Identifier"
+                />
               }
             />
-            <Route path="/business/team" element={<TeamPage />} />
-            <Route path="/settings" element={<CompanySettings />} />
           </Route>
 
           {/* Default Redirect */}

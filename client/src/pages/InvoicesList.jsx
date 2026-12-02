@@ -25,9 +25,7 @@ import {
   INVOICE_STATUS_LABELS,
 } from '../utils/formatters';
 import { AvatarInitial, InvoiceStatusBadge } from '../components/Badges';
-
-import InvoiceDraftTools from '../components/InvoiceDraftTools';
-
+import { createInvoice, describeApiError } from '../api/invoicesApi';
 
 const PAGE_SIZE = 8; // pagination only appears above this many invoices
 const VAT_RATES = [0, 9, 19];
@@ -36,11 +34,12 @@ const DEFAULT_DUE_DAYS = 30;
 const TOAST_DURATION_MS = 3500;
 const HIDE_SCROLLBAR =
   '[scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden';
-const COUNTER_STORAGE_KEY = 'invoice-manager:number-counters';
 const INVOICES_STORAGE_KEY = 'invoice-manager:local-invoices';
 
 /* ------------------------------------------------------------------ */
-/*  Pure helpers: calculations, numbering, validation                  */
+/*  Pure helpers: calculations, validation                             */
+/*  (the server recalculates and validates again: the browser copy     */
+/*  only gives instant feedback while the user types)                  */
 /* ------------------------------------------------------------------ */
 
 /** Round to exactly 2 decimals (avoids 1.005 -> 1 floating-point issues). */
@@ -91,56 +90,19 @@ function computeTotals(items) {
   return { subtotal, tax, total: round2(subtotal + tax) };
 }
 
-/** Invoice numbers: INV-YYYY-NNNN (sales) / PUR-YYYY-NNNN (purchases). */
-const getPrefix = (type) => (type === 'purchase' ? 'PUR' : 'INV');
-
 const getInvoiceType = (invoice) =>
   invoice.type ?? (invoice.category === 'achat' ? 'purchase' : 'sales');
 
 /** "Annulée" and "Archivée" are the same thing: the invoice leaves the main list. */
 const isArchived = (invoice) => Boolean(invoice.archived) || invoice.status === 'void';
 
-function readCounters() {
-  try {
-    return JSON.parse(localStorage.getItem(COUNTER_STORAGE_KEY)) || {};
-  } catch {
-    return {};
-  }
-}
+/** Contact types: the form uses customer/supplier, the database uses client/fournisseur. */
+const CONTACT_TYPES = {
+  sales: ['customer', 'client'],
+  purchase: ['supplier', 'fournisseur'],
+};
 
-function writeCounters(counters) {
-  try {
-    localStorage.setItem(COUNTER_STORAGE_KEY, JSON.stringify(counters));
-  } catch {
-    /* storage unavailable: numbering still works from existing invoices */
-  }
-}
-
-/**
- * Next sequence = max(highest number already used, last number ever issued) + 1.
- * The "last issued" counter is stored separately so a number is never reused,
- * even if an invoice is later removed from the list.
- */
-function getNextSequence(prefix, year, invoices) {
-  const counters = readCounters();
-  const re = new RegExp(`^${prefix}-${year}-(\\d+)$`);
-  const maxExisting = invoices.reduce((max, inv) => {
-    const match = re.exec(inv.number || '');
-    return match ? Math.max(max, parseInt(match[1], 10)) : max;
-  }, 0);
-  return Math.max(counters[`${prefix}-${year}`] || 0, maxExisting) + 1;
-}
-
-const formatInvoiceNumber = (prefix, year, seq) =>
-  `${prefix}-${year}-${String(seq).padStart(4, '0')}`;
-
-function reserveInvoiceNumber(prefix, year, invoices) {
-  const seq = getNextSequence(prefix, year, invoices);
-  writeCounters({ ...readCounters(), [`${prefix}-${year}`]: seq });
-  return formatInvoiceNumber(prefix, year, seq);
-}
-
-/** Validates the whole invoice before it can be saved. */
+/** Validates the whole invoice before it is sent. */
 function validateInvoiceDraft({ type, contactId, issueDate, dueDate, items }) {
   const errors = { contactId: '', issueDate: '', dueDate: '', total: '', lines: {} };
 
@@ -239,18 +201,17 @@ function invoiceToFormLines(invoice) {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Local storage for invoices created / changed in this screen        */
+/*  Local storage for archive / send changes made in this screen       */
 /* ------------------------------------------------------------------ */
 
 function loadStore() {
   try {
     const raw = JSON.parse(localStorage.getItem(INVOICES_STORAGE_KEY));
     return {
-      localInvoices: Array.isArray(raw?.localInvoices) ? raw.localInvoices : [],
       patches: raw?.patches && typeof raw.patches === 'object' ? raw.patches : {},
     };
   } catch {
-    return { localInvoices: [], patches: {} };
+    return { patches: {} };
   }
 }
 
@@ -337,7 +298,7 @@ function Toast({ message, onClose }) {
 /*  Create / edit invoice screen                                       */
 /* ------------------------------------------------------------------ */
 
-function CreateInvoiceForm({ invoices, contacts, initialInvoice, onCancel, onSave }) {
+function CreateInvoiceForm({ contacts, initialInvoice, onCancel, onSave }) {
   const isEditing = Boolean(initialInvoice);
 
   const [type, setType] = useState(() => (initialInvoice ? getInvoiceType(initialInvoice) : 'sales'));
@@ -360,10 +321,12 @@ function CreateInvoiceForm({ invoices, contacts, initialInvoice, onCancel, onSav
     initialInvoice ? invoiceToFormLines(initialInvoice) : [createEmptyLine()]
   );
   const [showErrors, setShowErrors] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [serverError, setServerError] = useState('');
 
   const contactOptions = useMemo(() => {
-    const wanted = type === 'purchase' ? 'supplier' : 'customer';
-    return contacts.filter((c) => !c.archived && c.type === wanted);
+    const wanted = CONTACT_TYPES[type === 'purchase' ? 'purchase' : 'sales'];
+    return contacts.filter((c) => !(c.archived || c.isArchived) && wanted.includes(c.type));
   }, [contacts, type]);
 
   const totals = useMemo(() => computeTotals(items), [items]);
@@ -371,20 +334,6 @@ function CreateInvoiceForm({ invoices, contacts, initialInvoice, onCancel, onSav
   const { errors, isValid } = useMemo(
     () => validateInvoiceDraft({ type, contactId, issueDate, dueDate, items }),
     [type, contactId, issueDate, dueDate, items]
-  );
-
-  const numberYear = isValidISODate(issueDate)
-    ? issueDate.slice(0, 4)
-    : String(new Date().getFullYear());
-
-  const previewNumber = useMemo(
-    () =>
-      formatInvoiceNumber(
-        getPrefix(type),
-        numberYear,
-        getNextSequence(getPrefix(type), numberYear, invoices)
-      ),
-    [type, numberYear, invoices]
   );
 
   const updateItem = (id, patch) =>
@@ -400,56 +349,55 @@ function CreateInvoiceForm({ invoices, contacts, initialInvoice, onCancel, onSav
     setContactId('');
   };
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
+    if (saving) return;
     setShowErrors(true);
+    setServerError('');
 
-    // Same validation is re-run right before saving (never trust the UI state).
+    // Quick check in the browser (the server validates again).
     const result = validateInvoiceDraft({ type, contactId, issueDate, dueDate, items });
     if (!result.isValid) return;
 
     const contact = contacts.find((c) => c.id === contactId);
     if (!contact) return;
 
-    const prefix = getPrefix(type);
-    const number = reserveInvoiceNumber(prefix, issueDate.slice(0, 4), invoices);
-
-    const cleanItems = items.map((item, index) => ({
-      id: `ITEM-${String(index + 1).padStart(3, '0')}`,
-      description: item.description.trim(),
-      quantity: toNumber(item.quantity),
-      unitPrice: toNumber(item.unitPrice),
-      taxRate: toNumber(item.taxRate),
-    }));
-    const finalTotals = computeTotals(cleanItems);
-
-    onSave(
-      {
-        id: number,
-        number,
-        type,
-        category: type === 'purchase' ? 'achat' : 'vente',
-        contactId: contact.id,
-        contactName: contact.name,
-        contactEmail: contact.email || '',
+    setSaving(true);
+    try {
+      // The browser sends only the raw data. The server creates the invoice number
+      // and recalculates the subtotal, tax and total.
+      const saved = await createInvoice({
+        direction: type === 'purchase' ? 'achat' : 'vente',
+        contactId,
         issueDate,
-        createdAt: issueDate,
         dueDate,
-        items: cleanItems,
-        subtotal: finalTotals.subtotal,
-        tax: finalTotals.tax,
-        total: finalTotals.total,
-        payments: [],
-        paidAmount: 0,
-        status: 'draft', // a new (or re-saved) invoice is always a draft
         notes: notes.trim(),
-        voidReason: '',
-        lastReminderAt: '',
-        archived: false,
-        replaces: initialInvoice ? initialInvoice.number : '',
-      },
-      initialInvoice || null
-    );
+        items: items.map((item) => ({
+          description: item.description.trim(),
+          quantity: toNumber(item.quantity),
+          unitPrice: toNumber(item.unitPrice),
+          taxRate: toNumber(item.taxRate),
+        })),
+      });
+
+      // `saved` is the invoice stored in the database: real id, real number, status "draft".
+      onSave(
+        {
+          ...saved,
+          type,
+          tax: saved.taxTotal, // the server calls it taxTotal, the preview window reads tax
+          issueDate,
+          notes: notes.trim(),
+          archived: false,
+          replaces: initialInvoice ? initialInvoice.number : '',
+        },
+        initialInvoice || null
+      );
+    } catch (error) {
+      setServerError(describeApiError(error));
+    } finally {
+      setSaving(false);
+    }
   };
 
   const hasAnyError = showErrors && !isValid;
@@ -493,6 +441,16 @@ function CreateInvoiceForm({ invoices, contacts, initialInvoice, onCancel, onSav
         >
           <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
           <span>Veuillez corriger les champs signalés avant d'enregistrer la facture.</span>
+        </div>
+      )}
+
+      {serverError && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-xl border border-[#F5C2C4] bg-[#FEF2F2] px-4 py-3 text-[13px] text-[#B42318]"
+        >
+          <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+          <span>{serverError}</span>
         </div>
       )}
 
@@ -584,10 +542,10 @@ function CreateInvoiceForm({ invoices, contacts, initialInvoice, onCancel, onSav
               <Field label="N° de facture">
                 <input
                   type="text"
-                  value={previewNumber}
+                  value="Attribué à l'enregistrement"
                   readOnly
                   tabIndex={-1}
-                  className="w-full bg-[#F7F8FA] border border-[#E6E8EE] rounded-xl px-3 py-2 text-[13px] font-semibold text-[#6B5CE7] tabular-nums cursor-not-allowed"
+                  className="w-full bg-[#F7F8FA] border border-[#E6E8EE] rounded-xl px-3 py-2 text-[13px] text-[#8C93A4] cursor-not-allowed"
                 />
               </Field>
             </div>
@@ -736,7 +694,7 @@ function CreateInvoiceForm({ invoices, contacts, initialInvoice, onCancel, onSav
         <div className="xl:col-span-4">
           <div className="xl:sticky xl:top-6 rounded-2xl bg-gradient-to-br from-[#7B6EF6] to-[#9C8DFC] p-5 text-white shadow-[0_8px_20px_rgba(123,110,246,0.22)]">
             <p className="text-[12.5px] font-medium text-white/85">Récapitulatif</p>
-            <p className="mt-1 text-[13px] font-semibold tabular-nums">{previewNumber}</p>
+            <p className="mt-1 text-[12px] text-white/80">Numéro attribué à l'enregistrement</p>
 
             <dl className="mt-5 space-y-2.5 text-[13px]">
               <div className="flex justify-between">
@@ -759,15 +717,23 @@ function CreateInvoiceForm({ invoices, contacts, initialInvoice, onCancel, onSav
             <div className="mt-5 flex flex-col gap-2.5">
               <button
                 type="submit"
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white text-[#6B5CE7] text-[13px] font-semibold hover:bg-white/95 transition-colors"
+                disabled={saving}
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white text-[#6B5CE7] text-[13px] font-semibold hover:bg-white/95 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                <span>{isEditing ? 'Enregistrer les modifications' : 'Enregistrer en brouillon'}</span>
+                <span>
+                  {saving
+                    ? 'Enregistrement…'
+                    : isEditing
+                    ? 'Enregistrer les modifications'
+                    : 'Enregistrer en brouillon'}
+                </span>
               </button>
               <button
                 type="button"
                 onClick={onCancel}
-                className="w-full px-4 py-2.5 rounded-xl border border-white/40 text-white text-[13px] font-medium hover:bg-white/10 transition-colors"
+                disabled={saving}
+                className="w-full px-4 py-2.5 rounded-xl border border-white/40 text-white text-[13px] font-medium hover:bg-white/10 transition-colors disabled:opacity-60"
               >
                 Annuler
               </button>
@@ -792,17 +758,17 @@ function CreateInvoiceForm({ invoices, contacts, initialInvoice, onCancel, onSav
  * Props (all optional except `invoices`):
  *  - invoices, contacts, readOnly
  *  - canVoid: may archive / void invoices (admin only, see utils/permissions.js)
- *  - onInvoiceCreated(invoice)              -> a new draft was saved
+ *  - onInvoiceCreated(invoice)              -> a new draft was saved on the server
  *  - onInvoiceReplaced(oldInvoice, newInvoice) -> a draft was edited (old one is archived)
  *  - onInvoiceArchived(invoice, archived)   -> archive / restore
  *  - onInvoiceSent(invoice)                 -> a draft was marked as sent
- * Everything is also stored in localStorage by this component, so it works on its own.
+ * New invoices are created through POST /api/invoices (see ../api/invoicesApi.js).
+ * Archive / send changes are still kept in localStorage by this component.
  */
 export function InvoicesList({
   invoices = [],
   contacts = [],
   readOnly = false,
-  canVoid = !readOnly,
   onInvoiceCreated,
   onInvoiceReplaced,
   onInvoiceArchived,
@@ -810,7 +776,6 @@ export function InvoicesList({
 }) {
   const [view, setView] = useState('list'); // 'list' | 'form'
   const [editingInvoice, setEditingInvoice] = useState(null);
-  const [localInvoices, setLocalInvoices] = useState(() => loadStore().localInvoices);
   const [patches, setPatches] = useState(() => loadStore().patches);
   const [toast, setToast] = useState('');
   const [activeTab, setActiveTab] = useState('all');
@@ -821,13 +786,12 @@ export function InvoicesList({
   const [previewInvoice, setPreviewInvoice] = useState(null);
   const [confirmAction, setConfirmAction] = useState(null); // { invoice, archive }
 
-  // Invoices from the parent + invoices created here, with local changes (void / archive) applied.
+  // Invoices from the parent, with local changes (void / archive) applied.
   const allInvoices = useMemo(() => {
-    const known = new Set(invoices.map((i) => i.id));
-    return [...localInvoices.filter((i) => !known.has(i.id)), ...invoices].map((inv) =>
+    return invoices.map((inv) =>
       patches[inv.id] ? { ...inv, ...patches[inv.id] } : inv
     );
-  }, [invoices, localInvoices, patches]);
+  }, [invoices, patches]);
 
   const activeInvoices = useMemo(() => allInvoices.filter((i) => !isArchived(i)), [allInvoices]);
 
@@ -850,14 +814,14 @@ export function InvoicesList({
     return [...map.values()];
   }, [contacts, invoices]);
 
-  // Keep local changes after a page refresh.
+  // Keep local patches after a page refresh.
   useEffect(() => {
     try {
-      localStorage.setItem(INVOICES_STORAGE_KEY, JSON.stringify({ localInvoices, patches }));
+      localStorage.setItem(INVOICES_STORAGE_KEY, JSON.stringify({ patches }));
     } catch {
       /* storage unavailable: changes simply last for this session */
     }
-  }, [localInvoices, patches]);
+  }, [patches]);
 
   // Auto-hide the green message.
   useEffect(() => {
@@ -998,9 +962,8 @@ export function InvoicesList({
     setView('list');
   };
 
+  // Called by the form once the server has saved the invoice.
   const handleSaveInvoice = (newInvoice, replacedInvoice) => {
-    setLocalInvoices((prev) => [newInvoice, ...prev]);
-
     if (replacedInvoice) {
       // The edited draft is kept, but archived and linked to its replacement.
       patchInvoice(replacedInvoice.id, {
@@ -1028,7 +991,7 @@ export function InvoicesList({
 
   // Step 1: ask for confirmation.
   const handleAskArchive = (invoice) => {
-    if (!canVoid) return;
+    if (readOnly) return;
     setConfirmAction({ invoice, archive: !isArchived(invoice) });
   };
 
@@ -1065,7 +1028,6 @@ export function InvoicesList({
       <>
         <CreateInvoiceForm
           key={editingInvoice ? editingInvoice.id : 'new'}
-          invoices={allInvoices}
           contacts={availableContacts}
           initialInvoice={editingInvoice}
           onCancel={handleCloseForm}
@@ -1343,7 +1305,7 @@ export function InvoicesList({
                         >
                           <FileText className="w-4 h-4" />
                         </button>
-                        {canVoid && (
+                        {!readOnly && (
                           <button
                             type="button"
                             onClick={() => handleAskArchive(invoice)}
@@ -1572,17 +1534,25 @@ export function InvoicesList({
                 Fermer
               </button>
 
-              <InvoiceDraftTools invoice={previewInvoice} />
-
               {canEditOrSend(previewInvoice) && (
-                <button
-                  type="button"
-                  onClick={() => handleSendInvoice(previewInvoice)}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-[#7B6EF6] to-[#9889FB] text-white text-[13px] font-medium shadow-[0_4px_12px_rgba(123,110,246,0.28)] hover:opacity-95 transition-opacity"
-                >
-                  <Send className="w-4 h-4" />
-                  <span>Envoyer</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenEdit(previewInvoice)}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-[#DDD8FD] text-[13px] font-medium text-[#6B5CE7] hover:bg-[#F5F3FF]"
+                  >
+                    <Pencil className="w-4 h-4" />
+                    <span>Modifier</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSendInvoice(previewInvoice)}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-[#7B6EF6] to-[#9889FB] text-white text-[13px] font-medium shadow-[0_4px_12px_rgba(123,110,246,0.28)] hover:opacity-95 transition-opacity"
+                  >
+                    <Send className="w-4 h-4" />
+                    <span>Envoyer</span>
+                  </button>
+                </>
               )}
             </div>
           </div>

@@ -1,5 +1,7 @@
-const API_BASE =
-  import.meta.env.VITE_API_URL?.replace(/\/$/, '') || '/api';
+const configuredApiUrl = import.meta.env.VITE_API_URL?.replace(/\/$/, '');
+const API_BASE = configuredApiUrl
+  ? `${configuredApiUrl}${configuredApiUrl.endsWith('/api') ? '' : '/api'}`
+  : '/api';
 const DEV_ROLE = import.meta.env.VITE_DEV_ROLE || 'admin';
 
 export class ApiError extends Error {
@@ -11,7 +13,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path, init = {}) {
+export async function request(path, init = {}) {
   const token =
     localStorage.getItem('invoice_manager_token') ||
     localStorage.getItem('token');
@@ -69,51 +71,6 @@ export const api = {
   async logout() {
     return request('/auth/logout', { method: 'POST' });
   },
-  async getBusiness() {
-    const result = await request('/business/me');
-    return result.data;
-  },
-  async updateBusiness(values) {
-    const result = await request('/business/me', {
-      method: 'PATCH',
-      body: JSON.stringify(values),
-    });
-    return result.data;
-  },
-  async listMembers() {
-    const result = await request('/business/members');
-    return result.data;
-  },
-  async approveMembership(userId, role) {
-    const result = await request(`/business/requests/${userId}/approve`, {
-      method: 'PATCH',
-      body: JSON.stringify({ role }),
-    });
-    return result.data;
-  },
-  async rejectMembership(userId) {
-    const result = await request(`/business/requests/${userId}/reject`, {
-      method: 'PATCH',
-    });
-    return result.data;
-  },
-  async changeMemberRole(userId, role) {
-    const result = await request(`/business/members/${userId}/role`, {
-      method: 'PATCH',
-      body: JSON.stringify({ role }),
-    });
-    return result.data;
-  },
-  async removeMember(userId) {
-    const result = await request(`/business/members/${userId}`, {
-      method: 'DELETE',
-    });
-    return result.data;
-  },
-  async leaveBusiness() {
-    const result = await request('/business/leave', { method: 'POST' });
-    return result.data;
-  },
   async checkHealth() {
     try {
       const res = await request('/health');
@@ -124,8 +81,17 @@ export const api = {
   },
 
   async listContacts() {
-    const res = await request('/contacts?archived=all&limit=100');
-    return res.data;
+    const contacts = [];
+    let page = 1;
+
+    while (true) {
+      const res = await request(
+        `/contacts?archived=false&type=all&limit=100&page=${page}`
+      );
+      contacts.push(...res.data);
+      if (page >= res.pagination.totalPages) return contacts;
+      page += 1;
+    }
   },
 
   async createContact(values) {
