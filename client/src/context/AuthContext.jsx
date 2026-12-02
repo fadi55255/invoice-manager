@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { api, ApiError } from '../api/api';
+import { can as hasPermission } from '../utils/permissions';
 
 const AuthContext = createContext(null);
 
@@ -122,7 +123,16 @@ export function AuthProvider({ children }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, company, token, loading, login, register, logout }}
+      value={{
+        user,
+        company,
+        token,
+        loading,
+        login,
+        register,
+        logout,
+        can: (action) => hasPermission(user?.role, action),
+      }}
     >
       {children}
     </AuthContext.Provider>
