@@ -2,10 +2,11 @@
  * Formats numbers to Algerian Dinar style: "428 450,00 DA"
  */
 export function formatDZD(amount) {
+  const num = Number.isFinite(Number(amount)) ? Number(amount) : 0;
   const formatted = new Intl.NumberFormat('fr-FR', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  }).format(amount);
+  }).format(num);
   return `${formatted.replace(/\u202f/g, ' ')} DA`;
 }
 
@@ -53,19 +54,34 @@ export function exportInvoicesToCSV(invoices) {
     'Date de création',
     'Échéance',
     'Total (DA)',
+    'Payé (DA)',
+    'Solde (DA)',
     'Statut',
   ];
 
-  const rows = invoices.map((inv) => [
-    inv.number,
-    inv.contactName,
-    inv.contactEmail,
-    inv.category === 'vente' ? 'Vente' : 'Achat',
-    formatDateFR(inv.createdAt),
-    formatDateFR(inv.dueDate),
-    inv.total.toFixed(2).replace('.', ','),
-    INVOICE_STATUS_LABELS[inv.status] || inv.status,
-  ]);
+  const rows = invoices.map((inv) => {
+    const total = Number(inv.total ?? 0);
+    const paid = Number(inv.paidAmount ?? 0);
+    const balance =
+      inv.status === 'void'
+        ? 0
+        : inv.balance != null
+          ? Number(inv.balance)
+          : Math.max(0, total - paid);
+
+    return [
+      inv.number,
+      inv.contactName,
+      inv.contactEmail,
+      inv.category === 'achat' || inv.direction === 'achat' ? 'Achat' : 'Vente',
+      formatDateFR(inv.createdAt),
+      formatDateFR(inv.dueDate),
+      total.toFixed(2).replace('.', ','),
+      paid.toFixed(2).replace('.', ','),
+      balance.toFixed(2).replace('.', ','),
+      INVOICE_STATUS_LABELS[inv.status] || inv.status,
+    ];
+  });
 
   const csvContent =
     '\uFEFF' +

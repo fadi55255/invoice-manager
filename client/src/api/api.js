@@ -52,6 +52,17 @@ export async function request(path, init = {}) {
   return res.json();
 }
 
+function buildQueryString(params = {}) {
+  const searchParams = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') {
+      searchParams.set(key, String(value));
+    }
+  });
+  const qs = searchParams.toString();
+  return qs ? `?${qs}` : '';
+}
+
 export const api = {
   async login(email, password) {
     return request('/auth/login', {
@@ -78,6 +89,34 @@ export const api = {
     } catch {
       return false;
     }
+  },
+
+  /**
+   * Fetches contacts from the backend filter API with type, archived, city, search, and pagination.
+   * Returns { data, pagination, counts, cities }.
+   */
+  async getContacts({
+    type = 'all',
+    archived = 'false',
+    city,
+    q,
+    page = 1,
+    limit = 100,
+  } = {}) {
+    const qs = buildQueryString({
+      type,
+      archived,
+      city: city && city !== 'all' ? city : undefined,
+      q: q?.trim() || undefined,
+      page,
+      limit,
+    });
+    return request(`/contacts${qs}`);
+  },
+
+  async getContactById(id) {
+    const res = await request(`/contacts/${id}`);
+    return res.data;
   },
 
   async listContacts() {
@@ -124,8 +163,9 @@ export const api = {
     return res.data;
   },
 
-  async listInvoices() {
-    const res = await request('/invoices?limit=100');
+  async listInvoices(filters = {}) {
+    const qs = buildQueryString({ limit: 100, ...filters });
+    const res = await request(`/invoices${qs}`);
     return res.data;
   },
 };
