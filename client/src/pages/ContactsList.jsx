@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Plus,
   Search,
@@ -12,21 +12,60 @@ import {
 import { AvatarInitial, ContactTypeBadge } from '../components/Badges';
 
 export function ContactsList({
-  contacts,
+  contacts = [],
   onAddNew,
   onEdit,
   onToggleArchive,
+  // Backend filtering props (passed by ContactsListRoute in App.jsx)
+  serverFiltering = false,
+  filters: controlledFilters,
+  onFiltersChange,
+  counts: serverCounts,
+  cities: serverCities,
+  isFetching = false,
   // Role permissions (see utils/permissions.js): hide what the role cannot use.
   canCreate = true,
   canEdit = true,
   canArchive = true,
 }) {
-  const [activeTab, setActiveTab] = useState('all');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCity, setSelectedCity] = useState('all');
+  const [localTab, setLocalTab] = useState('all');
+  const [searchInput, setSearchInput] = useState(controlledFilters?.q || '');
+  const [localCity, setLocalCity] = useState('all');
   const [previewContact, setPreviewContact] = useState(null);
 
+  const activeTab = serverFiltering ? controlledFilters?.activeTab ?? 'all' : localTab;
+  const selectedCity = serverFiltering ? controlledFilters?.city ?? 'all' : localCity;
+
+  useEffect(() => {
+    if (serverFiltering && (controlledFilters?.q ?? '') === '' && searchInput !== '') {
+      setSearchInput('');
+    }
+  }, [serverFiltering, controlledFilters?.q]);
+
+  useEffect(() => {
+    if (!serverFiltering || !onFiltersChange) return undefined;
+    const trimmed = searchInput.trim();
+    if (trimmed === (controlledFilters?.q ?? '')) return undefined;
+    const timer = setTimeout(() => {
+      onFiltersChange({ q: trimmed });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchInput, serverFiltering, onFiltersChange, controlledFilters?.q]);
+
+  const updateFilter = (patch) => {
+    if (serverFiltering && onFiltersChange) {
+      onFiltersChange(patch);
+      return;
+    }
+    if ('activeTab' in patch) setLocalTab(patch.activeTab);
+    if ('city' in patch) setLocalCity(patch.city);
+    if ('q' in patch) setSearchInput(patch.q);
+  };
+
   const counts = useMemo(() => {
+    if (serverFiltering && serverCounts) {
+      return serverCounts;
+    }
     const active = contacts.filter((c) => !c.archived);
     return {
       all: active.length,
@@ -34,17 +73,23 @@ export function ContactsList({
       fournisseur: active.filter((c) => c.type === 'fournisseur').length,
       archived: contacts.filter((c) => c.archived).length,
     };
-  }, [contacts]);
+  }, [serverFiltering, serverCounts, contacts]);
 
   const cities = useMemo(() => {
+    if (serverFiltering && Array.isArray(serverCities)) {
+      return serverCities;
+    }
     const unique = Array.from(
       new Set(contacts.map((c) => c.city).filter(Boolean))
     );
     return unique.sort((a, b) => a.localeCompare(b, 'fr'));
-  }, [contacts]);
+  }, [serverFiltering, serverCities, contacts]);
 
   const filteredContacts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    if (serverFiltering) {
+      return contacts;
+    }
+    const q = searchInput.trim().toLowerCase();
     return contacts.filter((contact) => {
       if (activeTab === 'archived') {
         if (!contact.archived) return false;
@@ -68,7 +113,15 @@ export function ContactsList({
 
       return true;
     });
-  }, [contacts, activeTab, searchQuery, selectedCity]);
+  }, [serverFiltering, contacts, activeTab, searchInput, selectedCity]);
+
+  const hasActiveFilter =
+    activeTab !== 'all' || selectedCity !== 'all' || searchInput.trim() !== '';
+
+  const handleResetFilters = () => {
+    setSearchInput('');
+    updateFilter({ activeTab: 'all', city: 'all', q: '' });
+  };
 
   const tabs = [
     { id: 'all', label: `Tous (${counts.all})` },
@@ -84,11 +137,11 @@ export function ContactsList({
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <p className="text-[14px] font-semibold text-[#1A1D26]">
-            Bonjour, Sara
-          </p>
-          <p className="text-[12px] text-[#8C93A4]">
-            Ma société SARL · Alger
+          <h1 className="text-[22px] font-bold tracking-tight text-[#1A1D26]">
+            Contacts
+          </h1>
+          <p className="text-[12.5px] text-[#8C93A4] mt-0.5">
+            Gérez vos clients et vos fournisseurs.
           </p>
         </div>
 
@@ -104,29 +157,45 @@ export function ContactsList({
         )}
       </div>
 
-      <h1 className="text-[22px] font-bold tracking-tight text-[#1A1D26]">
-        Contacts
-      </h1>
-
+      {/* Contact Type Filter Bar (All / Customers / Suppliers / Archived) */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-        <div className="inline-flex items-center bg-[#EFF1F5] p-1 rounded-xl self-start overflow-x-auto max-w-full">
-          {tabs.map((tab) => {
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`px-3.5 py-1.5 rounded-lg text-[12.5px] font-medium whitespace-nowrap transition-all ${
-                  isActive
-                    ? 'bg-white text-[#1A1D26] shadow-xs'
-                    : 'text-[#6B7280] hover:text-[#1A1D26]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div
+            role="tablist"
+            aria-label="Filtrer les contacts par type"
+            className="inline-flex items-center bg-[#EFF1F5] p-1 rounded-xl self-start overflow-x-auto max-w-full"
+          >
+            {tabs.map((tab) => {
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => updateFilter({ activeTab: tab.id })}
+                  className={`px-3.5 py-1.5 rounded-lg text-[12.5px] font-medium whitespace-nowrap transition-all ${
+                    isActive
+                      ? 'bg-white text-[#1A1D26] shadow-xs'
+                      : 'text-[#6B7280] hover:text-[#1A1D26]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {hasActiveFilter && (
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium text-[#6B5CE7] bg-[#F5F3FF] hover:bg-[#ECE8FE] transition-colors"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Réinitialiser</span>
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -134,9 +203,10 @@ export function ContactsList({
             <Search className="w-4 h-4 text-[#6B7280] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Rechercher un contact"
+              aria-label="Rechercher un contact"
               className="w-full sm:w-[220px] pl-9 pr-3 py-2 bg-white border border-[#E6E8EE] rounded-xl text-[13px] text-[#1A1D26] placeholder:text-[#6B7280] focus:outline-none focus:border-[#8B7EF8] focus:ring-2 focus:ring-[#8B7EF8]/15"
             />
           </div>
@@ -144,7 +214,7 @@ export function ContactsList({
           <div className="relative">
             <select
               value={selectedCity}
-              onChange={(e) => setSelectedCity(e.target.value)}
+              onChange={(e) => updateFilter({ city: e.target.value })}
               aria-label="Filtrer par ville"
               className="appearance-none bg-white border border-[#E6E8EE] rounded-xl pl-3.5 pr-9 py-2 text-[13px] font-medium text-[#1A1D26] focus:outline-none focus:border-[#8B7EF8] focus:ring-2 focus:ring-[#8B7EF8]/15 cursor-pointer"
             >
@@ -176,7 +246,11 @@ export function ContactsList({
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#F2F3F7] text-[13px]">
+            <tbody
+              className={`divide-y divide-[#F2F3F7] text-[13px] transition-opacity ${
+                isFetching ? 'opacity-60' : 'opacity-100'
+              }`}
+            >
               {filteredContacts.length === 0 ? (
                 <tr>
                   <td
@@ -262,12 +336,17 @@ export function ContactsList({
           </table>
         </div>
 
-        <div className="px-5 py-3.5 bg-[#FAFAFC] border-t border-[#F0F1F5] text-[12px] text-[#8C93A4]">
-          {filteredContacts.length === 0
-            ? '0 contact'
-            : `1–${filteredContacts.length} sur ${filteredContacts.length} contact${
-                filteredContacts.length > 1 ? 's' : ''
-              }`}
+        <div className="px-5 py-3.5 bg-[#FAFAFC] border-t border-[#F0F1F5] flex items-center justify-between text-[12px] text-[#8C93A4]">
+          <span>
+            {filteredContacts.length === 0
+              ? '0 contact'
+              : `1–${filteredContacts.length} sur ${filteredContacts.length} contact${
+                  filteredContacts.length > 1 ? 's' : ''
+                }`}
+          </span>
+          {isFetching && (
+            <span className="text-[#7B6EF6] font-medium">Actualisation…</span>
+          )}
         </div>
       </div>
 

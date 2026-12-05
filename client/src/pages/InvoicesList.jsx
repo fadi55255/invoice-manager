@@ -4,9 +4,12 @@ import {
   Archive,
   ArchiveRestore,
   ArrowLeft,
+  Calendar,
   CheckCircle2,
   Download,
+  Filter,
   Plus,
+  RotateCcw,
   Search,
   Send,
   ChevronDown,
@@ -27,7 +30,7 @@ import {
 import { AvatarInitial, InvoiceStatusBadge } from '../components/Badges';
 import { createInvoice, describeApiError } from '../api/invoicesApi';
 
-const PAGE_SIZE = 8; // pagination only appears above this many invoices
+const PAGE_SIZE = 8;
 const VAT_RATES = [0, 9, 19];
 const DEFAULT_VAT_RATE = 19;
 const DEFAULT_DUE_DAYS = 30;
@@ -36,13 +39,23 @@ const HIDE_SCROLLBAR =
   '[scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden';
 const INVOICES_STORAGE_KEY = 'invoice-manager:local-invoices';
 
+const DIRECTION_LABELS = {
+  all: 'Toutes',
+  vente: 'Ventes',
+  achat: 'Achats',
+};
+
+const PERIOD_LABELS = {
+  all: 'Période',
+  this_month: 'Ce mois',
+  last_month: 'Mois dernier',
+  quarter: 'Ce trimestre',
+};
+
 /* ------------------------------------------------------------------ */
 /*  Pure helpers: calculations, validation                             */
-/*  (the server recalculates and validates again: the browser copy     */
-/*  only gives instant feedback while the user types)                  */
 /* ------------------------------------------------------------------ */
 
-/** Round to exactly 2 decimals (avoids 1.005 -> 1 floating-point issues). */
 const round2 = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 
 const toNumber = (value) => {
@@ -68,12 +81,6 @@ const addDaysISO = (days) => {
 const isValidISODate = (value) =>
   /^\d{4}-\d{2}-\d{2}$/.test(value || '') && !Number.isNaN(new Date(value).getTime());
 
-/**
- * Line + invoice calculations (all rounded to 2 decimals)
- *  line subtotal = quantity x unit price
- *  line tax      = line subtotal x tax rate / 100
- *  invoice total = subtotal + tax
- */
 function computeLine(item) {
   const quantity = toNumber(item.quantity);
   const unitPrice = toNumber(item.unitPrice);
@@ -90,19 +97,27 @@ function computeTotals(items) {
   return { subtotal, tax, total: round2(subtotal + tax) };
 }
 
-const getInvoiceType = (invoice) =>
-  invoice.type ?? (invoice.category === 'achat' ? 'purchase' : 'sales');
+const getInvoiceDirection = (invoice) =>
+  invoice.direction || invoice.category || (invoice.type === 'purchase' ? 'achat' : 'vente');
 
-/** "Annulée" and "Archivée" are the same thing: the invoice leaves the main list. */
+const getInvoiceType = (invoice) =>
+  invoice.type ?? (getInvoiceDirection(invoice) === 'achat' ? 'purchase' : 'sales');
+
+const getInvoiceBalance = (invoice) => {
+  if (invoice.status === 'void') return 0;
+  if (invoice.balance != null && Number.isFinite(Number(invoice.balance))) {
+    return round2(Number(invoice.balance));
+  }
+  return round2(Math.max(0, toNumber(invoice.total) - toNumber(invoice.paidAmount)));
+};
+
 const isArchived = (invoice) => Boolean(invoice.archived) || invoice.status === 'void';
 
-/** Contact types: the form uses customer/supplier, the database uses client/fournisseur. */
 const CONTACT_TYPES = {
   sales: ['customer', 'client'],
   purchase: ['supplier', 'fournisseur'],
 };
 
-/** Validates the whole invoice before it is sent. */
 function validateInvoiceDraft({ type, contactId, issueDate, dueDate, items }) {
   const errors = { contactId: '', issueDate: '', dueDate: '', total: '', lines: {} };
 
@@ -175,7 +190,6 @@ const createEmptyLine = () => ({
   taxRate: String(DEFAULT_VAT_RATE),
 });
 
-/** Turns an existing invoice into editable form lines. */
 function invoiceToFormLines(invoice) {
   if (invoice.items?.length) {
     return invoice.items.map((item) => ({
@@ -187,7 +201,6 @@ function invoiceToFormLines(invoice) {
     }));
   }
 
-  // Older invoices without line items: rebuild one line from the total (TTC -> HT).
   const total = toNumber(invoice.total);
   return [
     {
@@ -199,10 +212,6 @@ function invoiceToFormLines(invoice) {
     },
   ];
 }
-
-/* ------------------------------------------------------------------ */
-/*  Local storage for archive / send changes made in this screen       */
-/* ------------------------------------------------------------------ */
 
 function loadStore() {
   try {
@@ -263,7 +272,6 @@ function MiniBarChart({ bars, colorClass }) {
   );
 }
 
-/** Gray pill shown instead of the status for archived invoices. */
 function ArchivedBadge() {
   return (
     <span className="inline-flex items-center rounded-md bg-[#F1F2F5] px-2.5 py-1 text-[12px] font-medium text-[#4B5563]">
@@ -272,7 +280,6 @@ function ArchivedBadge() {
   );
 }
 
-/** Small green message shown in the top-right corner. */
 function Toast({ message, onClose }) {
   if (!message) return null;
   return (
@@ -355,7 +362,6 @@ function CreateInvoiceForm({ contacts, initialInvoice, onCancel, onSave }) {
     setShowErrors(true);
     setServerError('');
 
-    // Quick check in the browser (the server validates again).
     const result = validateInvoiceDraft({ type, contactId, issueDate, dueDate, items });
     if (!result.isValid) return;
 
@@ -364,8 +370,6 @@ function CreateInvoiceForm({ contacts, initialInvoice, onCancel, onSave }) {
 
     setSaving(true);
     try {
-      // The browser sends only the raw data. The server creates the invoice number
-      // and recalculates the subtotal, tax and total.
       const saved = await createInvoice({
         direction: type === 'purchase' ? 'achat' : 'vente',
         contactId,
@@ -380,12 +384,11 @@ function CreateInvoiceForm({ contacts, initialInvoice, onCancel, onSave }) {
         })),
       });
 
-      // `saved` is the invoice stored in the database: real id, real number, status "draft".
       onSave(
         {
           ...saved,
           type,
-          tax: saved.taxTotal, // the server calls it taxTotal, the preview window reads tax
+          tax: saved.taxTotal,
           issueDate,
           notes: notes.trim(),
           archived: false,
@@ -456,7 +459,6 @@ function CreateInvoiceForm({ contacts, initialInvoice, onCancel, onSave }) {
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
         <div className="xl:col-span-8 space-y-4">
-          {/* General information */}
           <div className="bg-white rounded-2xl border border-[#ECEEF2] shadow-[0_1px_3px_rgba(16,24,40,0.03)] p-5">
             <h2 className="text-[14px] font-semibold text-[#1A1D26] mb-4">
               Informations générales
@@ -551,7 +553,6 @@ function CreateInvoiceForm({ contacts, initialInvoice, onCancel, onSave }) {
             </div>
           </div>
 
-          {/* Line items */}
           <div className="bg-white rounded-2xl border border-[#ECEEF2] shadow-[0_1px_3px_rgba(16,24,40,0.03)] overflow-hidden">
             <div className="px-5 pt-5 pb-3 flex items-center justify-between">
               <h2 className="text-[14px] font-semibold text-[#1A1D26]">Lignes de facture</h2>
@@ -560,7 +561,7 @@ function CreateInvoiceForm({ contacts, initialInvoice, onCancel, onSave }) {
               </span>
             </div>
 
-            <div className="overflow-x-hidden">
+            <div className="overflow-x-auto">
               <table className="w-full table-fixed text-left border-collapse">
                 <thead>
                   <tr className="bg-[#FAFAFC] border-y border-[#F0F1F5] text-[12px] font-medium text-[#7A8194]">
@@ -675,7 +676,6 @@ function CreateInvoiceForm({ contacts, initialInvoice, onCancel, onSave }) {
             </div>
           </div>
 
-          {/* Notes */}
           <div className="bg-white rounded-2xl border border-[#ECEEF2] shadow-[0_1px_3px_rgba(16,24,40,0.03)] p-5">
             <Field label="Notes (optionnel)">
               <textarea
@@ -690,7 +690,6 @@ function CreateInvoiceForm({ contacts, initialInvoice, onCancel, onSave }) {
           </div>
         </div>
 
-        {/* Live summary */}
         <div className="xl:col-span-4">
           <div className="xl:sticky xl:top-6 rounded-2xl bg-gradient-to-br from-[#7B6EF6] to-[#9C8DFC] p-5 text-white shadow-[0_8px_20px_rgba(123,110,246,0.22)]">
             <p className="text-[12.5px] font-medium text-white/85">Récapitulatif</p>
@@ -754,59 +753,123 @@ function CreateInvoiceForm({ contacts, initialInvoice, onCancel, onSave }) {
 /*  Invoices list                                                      */
 /* ------------------------------------------------------------------ */
 
-/**
- * Props (all optional except `invoices`):
- *  - invoices, contacts, readOnly
- *  - canVoid: may archive / void invoices (admin only, see utils/permissions.js)
- *  - onInvoiceCreated(invoice)              -> a new draft was saved on the server
- *  - onInvoiceReplaced(oldInvoice, newInvoice) -> a draft was edited (old one is archived)
- *  - onInvoiceArchived(invoice, archived)   -> archive / restore
- *  - onInvoiceSent(invoice)                 -> a draft was marked as sent
- * New invoices are created through POST /api/invoices (see ../api/invoicesApi.js).
- * Archive / send changes are still kept in localStorage by this component.
- */
 export function InvoicesList({
   invoices = [],
   contacts = [],
   readOnly = false,
+  // Backend filter API props (when passed by InvoicesListRoute in App.jsx)
+  serverFiltering = false,
+  filters: controlledFilters,
+  onFiltersChange,
+  pagination: serverPagination,
+  summary: serverSummary,
+  isFetching = false,
   onInvoiceCreated,
   onInvoiceReplaced,
   onInvoiceArchived,
   onInvoiceSent,
 }) {
-  const [view, setView] = useState('list'); // 'list' | 'form'
+  const [view, setView] = useState('list');
   const [editingInvoice, setEditingInvoice] = useState(null);
   const [patches, setPatches] = useState(() => loadStore().patches);
   const [toast, setToast] = useState('');
-  const [activeTab, setActiveTab] = useState('all');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [periodFilter, setPeriodFilter] = useState('all');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [previewInvoice, setPreviewInvoice] = useState(null);
-  const [confirmAction, setConfirmAction] = useState(null); // { invoice, archive }
 
-  // Invoices from the parent, with local changes (void / archive) applied.
+  // Local filter state (used directly when not server-controlled, and for immediate input feedback)
+  const [localDirection, setLocalDirection] = useState('all');
+  const [localStatus, setLocalStatus] = useState('all');
+  const [localDateFrom, setLocalDateFrom] = useState('');
+  const [localDateTo, setLocalDateTo] = useState('');
+  const [localDateField, setLocalDateField] = useState('issueDate');
+  const [localPeriod, setLocalPeriod] = useState('all');
+  const [searchInput, setSearchInput] = useState(controlledFilters?.q || '');
+  const [localPage, setLocalPage] = useState(1);
+
+  const [previewInvoice, setPreviewInvoice] = useState(null);
+  const [confirmAction, setConfirmAction] = useState(null);
+
+  const directionFilter = serverFiltering ? controlledFilters?.direction ?? 'all' : localDirection;
+  const statusFilter = serverFiltering ? controlledFilters?.status ?? 'all' : localStatus;
+  const dateFrom = serverFiltering ? controlledFilters?.dateFrom ?? '' : localDateFrom;
+  const dateTo = serverFiltering ? controlledFilters?.dateTo ?? '' : localDateTo;
+  const dateField = serverFiltering ? controlledFilters?.dateField ?? 'issueDate' : localDateField;
+  const periodFilter = serverFiltering ? controlledFilters?.period ?? 'all' : localPeriod;
+  const currentPage = serverFiltering ? controlledFilters?.page ?? 1 : localPage;
+
+  const dateRangeError =
+    dateFrom && dateTo && dateFrom > dateTo
+      ? 'La date de début doit être antérieure ou égale à la date de fin.'
+      : '';
+
+  // Keep search input synced when filters are reset externally
+  useEffect(() => {
+    if (serverFiltering && (controlledFilters?.q ?? '') === '' && searchInput !== '') {
+      setSearchInput('');
+    }
+  }, [serverFiltering, controlledFilters?.q]);
+
+  // Debounce search query before calling backend filter API
+  useEffect(() => {
+    if (!serverFiltering || !onFiltersChange) return undefined;
+    const trimmed = searchInput.trim();
+    if (trimmed === (controlledFilters?.q ?? '')) return undefined;
+    const timer = setTimeout(() => {
+      onFiltersChange({ q: trimmed, page: 1 });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchInput, serverFiltering, onFiltersChange, controlledFilters?.q]);
+
+  const updateFilter = (patch) => {
+    if (serverFiltering && onFiltersChange) {
+      onFiltersChange({ ...patch, page: patch.page ?? 1 });
+      return;
+    }
+    if ('direction' in patch) setLocalDirection(patch.direction);
+    if ('status' in patch) setLocalStatus(patch.status);
+    if ('dateFrom' in patch) setLocalDateFrom(patch.dateFrom);
+    if ('dateTo' in patch) setLocalDateTo(patch.dateTo);
+    if ('dateField' in patch) setLocalDateField(patch.dateField);
+    if ('period' in patch) setLocalPeriod(patch.period);
+    if ('q' in patch) setSearchInput(patch.q);
+    setLocalPage(patch.page ?? 1);
+  };
+
+  const handleResetFilters = () => {
+    setSearchInput('');
+    updateFilter({
+      direction: 'all',
+      status: 'all',
+      dateFrom: '',
+      dateTo: '',
+      dateField: 'issueDate',
+      period: 'all',
+      q: '',
+      page: 1,
+    });
+  };
+
   const allInvoices = useMemo(() => {
     return invoices.map((inv) =>
       patches[inv.id] ? { ...inv, ...patches[inv.id] } : inv
     );
   }, [invoices, patches]);
 
-  const activeInvoices = useMemo(() => allInvoices.filter((i) => !isArchived(i)), [allInvoices]);
+  const activeInvoices = useMemo(
+    () => allInvoices.filter((i) => !isArchived(i)),
+    [allInvoices]
+  );
 
-  // Contacts for the form: use the `contacts` prop, otherwise derive them from existing invoices.
   const availableContacts = useMemo(() => {
     if (contacts.length > 0) return contacts;
     const map = new Map();
     invoices.forEach((inv) => {
-      const key = `${inv.category}:${inv.contactName}`;
+      const dir = getInvoiceDirection(inv);
+      const key = `${dir}:${inv.contactName}`;
       if (!map.has(key)) {
         map.set(key, {
           id: inv.contactId ?? `auto-${key}`,
           name: inv.contactName,
           email: inv.contactEmail,
-          type: inv.category === 'achat' ? 'supplier' : 'customer',
+          type: dir === 'achat' ? 'supplier' : 'customer',
           archived: false,
         });
       }
@@ -814,16 +877,14 @@ export function InvoicesList({
     return [...map.values()];
   }, [contacts, invoices]);
 
-  // Keep local patches after a page refresh.
   useEffect(() => {
     try {
       localStorage.setItem(INVOICES_STORAGE_KEY, JSON.stringify({ patches }));
     } catch {
-      /* storage unavailable: changes simply last for this session */
+      /* storage unavailable */
     }
   }, [patches]);
 
-  // Auto-hide the green message.
   useEffect(() => {
     if (!toast) return undefined;
     const timer = setTimeout(() => setToast(''), TOAST_DURATION_MS);
@@ -831,25 +892,45 @@ export function InvoicesList({
   }, [toast]);
 
   const kpis = useMemo(() => {
+    if (serverSummary) {
+      const receivableTotal = Number(serverSummary.receivableTotal ?? 0);
+      const overdueTotal = Number(serverSummary.overdueTotal ?? 0);
+      const paidTotal = Number(serverSummary.paidThisMonth ?? 0);
+      const partialTotal = Number(serverSummary.partiallyPaidTotal ?? 0);
+      const billedTotal = receivableTotal + paidTotal;
+      const collectedRatio =
+        billedTotal > 0
+          ? Math.min(100, Math.round((paidTotal / billedTotal) * 100))
+          : 0;
+
+      return {
+        receivableTotal,
+        overdueTotal,
+        paidTotal,
+        partialTotal,
+        progressPercent: Math.max(collectedRatio, 12),
+      };
+    }
+
     const overdueTotal = activeInvoices
       .filter((i) => i.status === 'overdue')
-      .reduce((acc, i) => acc + i.total, 0);
+      .reduce((acc, i) => acc + getInvoiceBalance(i), 0);
 
     const paidTotal = activeInvoices
       .filter((i) => i.status === 'paid')
-      .reduce((acc, i) => acc + i.total, 0);
+      .reduce((acc, i) => acc + toNumber(i.total), 0);
 
     const partialTotal = activeInvoices
       .filter((i) => i.status === 'partially_paid')
-      .reduce((acc, i) => acc + i.total, 0);
+      .reduce((acc, i) => acc + toNumber(i.total), 0);
 
     const receivableTotal = activeInvoices
       .filter((i) => ['sent', 'partially_paid', 'overdue'].includes(i.status))
-      .reduce((acc, i) => acc + (i.total - (i.paidAmount || 0)), 0);
+      .reduce((acc, i) => acc + getInvoiceBalance(i), 0);
 
     const billedTotal = activeInvoices
       .filter((i) => i.status !== 'void' && i.status !== 'draft')
-      .reduce((acc, i) => acc + i.total, 0);
+      .reduce((acc, i) => acc + toNumber(i.total), 0);
 
     const collectedRatio =
       billedTotal > 0
@@ -864,32 +945,34 @@ export function InvoicesList({
       overdueTotal,
       paidTotal,
       partialTotal,
-      progressPercent: Math.max(collectedRatio, 62),
+      progressPercent: Math.max(collectedRatio, 12),
     };
-  }, [activeInvoices]);
+  }, [serverSummary, activeInvoices]);
 
+  // Client-side fallback filtering (skipped when serverFiltering is active)
   const filteredInvoices = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    if (serverFiltering) {
+      return allInvoices;
+    }
+
+    const q = searchInput.trim().toLowerCase();
     const now = new Date();
 
     return allInvoices.filter((inv) => {
-      // Archived invoices only appear in the "Archivées" tab or with the "Archivée" status filter.
-      const archivedView = activeTab === 'archived' || statusFilter === 'archived';
-      if (archivedView) {
-        if (!isArchived(inv)) return false;
-      } else if (isArchived(inv)) {
+      if (directionFilter !== 'all' && getInvoiceDirection(inv) !== directionFilter) {
         return false;
       }
 
-      if (activeTab === 'vente' && inv.category !== 'vente') return false;
-      if (activeTab === 'achat' && inv.category !== 'achat') return false;
-
-      if (statusFilter !== 'all' && statusFilter !== 'archived' && inv.status !== statusFilter) {
+      if (statusFilter !== 'all' && inv.status !== statusFilter) {
         return false;
       }
 
-      if (periodFilter !== 'all') {
-        const created = new Date(inv.createdAt);
+      const targetDate = (dateField === 'dueDate' ? inv.dueDate : inv.createdAt || '').slice(0, 10);
+      if (dateFrom && !dateRangeError && targetDate && targetDate < dateFrom) return false;
+      if (dateTo && !dateRangeError && targetDate && targetDate > dateTo) return false;
+
+      if (periodFilter !== 'all' && targetDate) {
+        const created = new Date(targetDate);
         const monthDiff =
           (now.getFullYear() - created.getFullYear()) * 12 +
           (now.getMonth() - created.getMonth());
@@ -910,23 +993,80 @@ export function InvoicesList({
 
       return true;
     });
-  }, [allInvoices, activeTab, searchQuery, statusFilter, periodFilter]);
+  }, [
+    serverFiltering,
+    allInvoices,
+    directionFilter,
+    statusFilter,
+    dateFrom,
+    dateTo,
+    dateField,
+    dateRangeError,
+    periodFilter,
+    searchInput,
+  ]);
 
-  const totalPages = Math.max(
-    1,
-    Math.ceil(filteredInvoices.length / PAGE_SIZE)
-  );
+  const totalCount = serverFiltering
+    ? serverPagination?.total ?? filteredInvoices.length
+    : filteredInvoices.length;
+  const totalPages = serverFiltering
+    ? Math.max(1, serverPagination?.totalPages ?? 1)
+    : Math.max(1, Math.ceil(filteredInvoices.length / PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
-  const startIdx = (safePage - 1) * PAGE_SIZE;
-  const paginatedInvoices = filteredInvoices.slice(
-    startIdx,
-    startIdx + PAGE_SIZE
-  );
+  const paginatedInvoices = serverFiltering
+    ? filteredInvoices
+    : filteredInvoices.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
-  const handleFilterResetPage = (setter, val) => {
-    setter(val);
-    setCurrentPage(1);
-  };
+  // Active filter chips
+  const activeChips = useMemo(() => {
+    const chips = [];
+    if (directionFilter !== 'all') {
+      chips.push({
+        key: 'direction',
+        label: `Direction : ${DIRECTION_LABELS[directionFilter] || directionFilter}`,
+        onClear: () => updateFilter({ direction: 'all' }),
+      });
+    }
+    if (statusFilter !== 'all') {
+      chips.push({
+        key: 'status',
+        label: `Statut : ${INVOICE_STATUS_LABELS[statusFilter] || statusFilter}`,
+        onClear: () => updateFilter({ status: 'all' }),
+      });
+    }
+    if (dateFrom || dateTo) {
+      const prefix = dateField === 'dueDate' ? 'Échéance' : 'Émission';
+      const rangeText =
+        dateFrom && dateTo
+          ? `${formatDateFR(dateFrom)} → ${formatDateFR(dateTo)}`
+          : dateFrom
+            ? `À partir du ${formatDateFR(dateFrom)}`
+            : `Jusqu'au ${formatDateFR(dateTo)}`;
+      chips.push({
+        key: 'dateRange',
+        label: `${prefix} : ${rangeText}`,
+        onClear: () => updateFilter({ dateFrom: '', dateTo: '' }),
+      });
+    }
+    if (periodFilter !== 'all') {
+      chips.push({
+        key: 'period',
+        label: `Période : ${PERIOD_LABELS[periodFilter] || periodFilter}`,
+        onClear: () => updateFilter({ period: 'all' }),
+      });
+    }
+    if (searchInput.trim()) {
+      chips.push({
+        key: 'q',
+        label: `Recherche : « ${searchInput.trim()} »`,
+        onClear: () => {
+          setSearchInput('');
+          updateFilter({ q: '' });
+        },
+      });
+    }
+    return chips;
+  }, [directionFilter, statusFilter, dateFrom, dateTo, dateField, periodFilter, searchInput]);
 
   const patchInvoice = (id, patch) =>
     setPatches((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));
@@ -937,7 +1077,6 @@ export function InvoicesList({
     setView('form');
   };
 
-  // Only a non-archived draft can be edited or sent.
   const canEditOrSend = (invoice) =>
     !readOnly && invoice.status === 'draft' && !isArchived(invoice);
 
@@ -962,10 +1101,8 @@ export function InvoicesList({
     setView('list');
   };
 
-  // Called by the form once the server has saved the invoice.
   const handleSaveInvoice = (newInvoice, replacedInvoice) => {
     if (replacedInvoice) {
-      // The edited draft is kept, but archived and linked to its replacement.
       patchInvoice(replacedInvoice.id, {
         archived: true,
         voidReason: `Remplacée par ${newInvoice.number}`,
@@ -982,20 +1119,14 @@ export function InvoicesList({
 
     setEditingInvoice(null);
     setView('list');
-    setActiveTab('all');
-    setSearchQuery('');
-    setStatusFilter('all');
-    setPeriodFilter('all');
-    setCurrentPage(1);
+    handleResetFilters();
   };
 
-  // Step 1: ask for confirmation.
   const handleAskArchive = (invoice) => {
     if (readOnly) return;
     setConfirmAction({ invoice, archive: !isArchived(invoice) });
   };
 
-  // Step 2: apply once the user confirms.
   const handleConfirmArchive = () => {
     if (!confirmAction) return;
     const { invoice, archive } = confirmAction;
@@ -1006,7 +1137,6 @@ export function InvoicesList({
     } else {
       patchInvoice(invoice.id, {
         archived: false,
-        // an old "Annulée" invoice comes back as a draft
         status: invoice.status === 'void' ? 'draft' : invoice.status,
       });
       setToast(`Facture ${invoice.number} restaurée.`);
@@ -1016,11 +1146,10 @@ export function InvoicesList({
     setConfirmAction(null);
   };
 
-  const tabs = [
+  const directionTabs = [
     { id: 'all', label: 'Toutes' },
     { id: 'vente', label: 'Ventes' },
     { id: 'achat', label: 'Achats' },
-    { id: 'archived', label: 'Archivées' },
   ];
 
   if (view === 'form') {
@@ -1042,18 +1171,21 @@ export function InvoicesList({
     <div className="space-y-6">
       <Toast message={toast} onClose={() => setToast('')} />
 
+      {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <p className="text-[14px] font-semibold text-[#1A1D26]">
-            Bonjour, Sara
+          <h1 className="text-[22px] font-bold tracking-tight text-[#1A1D26]">
+            Liste des factures
+          </h1>
+          <p className="text-[12.5px] text-[#8C93A4] mt-0.5">
+            Suivez vos factures de vente et d'achat, leurs statuts et leurs soldes restants.
           </p>
-          <p className="text-[12px] text-[#8C93A4]">Ma société SARL · Alger</p>
         </div>
 
         <div className="flex items-center gap-2.5">
           <button
             type="button"
-            onClick={() => exportInvoicesToCSV(filteredInvoices)}
+            onClick={() => exportInvoicesToCSV(paginatedInvoices)}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-[#E6E8EE] text-[#1A1D26] text-[13px] font-medium hover:bg-[#F7F8FA] transition-colors"
           >
             <Download className="w-4 h-4 text-[#4B5563]" />
@@ -1073,10 +1205,7 @@ export function InvoicesList({
         </div>
       </div>
 
-      <h1 className="text-[22px] font-bold tracking-tight text-[#1A1D26]">
-        Liste des factures
-      </h1>
-
+      {/* KPI Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-12 gap-4">
         <div className="xl:col-span-4 rounded-2xl bg-gradient-to-br from-[#7B6EF6] to-[#9C8DFC] p-5 text-white shadow-[0_8px_20px_rgba(123,110,246,0.22)] flex flex-col justify-between">
           <div>
@@ -1144,196 +1273,359 @@ export function InvoicesList({
         </div>
       </div>
 
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-        <div className="inline-flex items-center bg-[#EFF1F5] p-1 rounded-xl self-start">
-          {tabs.map((tab) => {
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => handleFilterResetPage(setActiveTab, tab.id)}
-                className={`px-3.5 py-1.5 rounded-lg text-[12.5px] font-medium whitespace-nowrap transition-all ${
-                  isActive
-                    ? 'bg-white text-[#1A1D26] shadow-xs'
-                    : 'text-[#6B7280] hover:text-[#1A1D26]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
+      {/* Filter Bar */}
+      <div className="bg-white rounded-2xl border border-[#ECEEF2] shadow-[0_1px_3px_rgba(16,24,40,0.03)] p-4 space-y-3.5">
+        <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
+          {/* Direction Filter Tabs (All / Sales / Purchase) */}
+          <div className="flex flex-wrap items-center gap-3">
+            <div
+              role="tablist"
+              aria-label="Filtrer par direction"
+              className="inline-flex items-center bg-[#EFF1F5] p-1 rounded-xl"
+            >
+              {directionTabs.map((tab) => {
+                const isActive = directionFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => updateFilter({ direction: tab.id })}
+                    className={`px-3.5 py-1.5 rounded-lg text-[12.5px] font-medium whitespace-nowrap transition-all ${
+                      isActive
+                        ? 'bg-white text-[#1A1D26] shadow-xs'
+                        : 'text-[#6B7280] hover:text-[#1A1D26]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative flex-1 sm:flex-initial">
-            <Search className="w-4 h-4 text-[#6B7280] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) =>
-                handleFilterResetPage(setSearchQuery, e.target.value)
-              }
-              placeholder="Rechercher"
-              className="w-full sm:w-[190px] pl-9 pr-3 py-2 bg-white border border-[#E6E8EE] rounded-xl text-[13px] text-[#1A1D26] placeholder:text-[#6B7280] focus:outline-none focus:border-[#8B7EF8] focus:ring-2 focus:ring-[#8B7EF8]/15"
-            />
+            {activeChips.length > 0 && (
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium text-[#6B5CE7] bg-[#F5F3FF] hover:bg-[#ECE8FE] transition-colors"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Réinitialiser ({activeChips.length})</span>
+              </button>
+            )}
           </div>
 
-          <div className="relative">
-            <select
-              value={statusFilter}
-              onChange={(e) =>
-                handleFilterResetPage(setStatusFilter, e.target.value)
-              }
-              aria-label="Filtrer par statut"
-              className="appearance-none bg-white border border-[#E6E8EE] rounded-xl pl-3.5 pr-9 py-2 text-[13px] font-medium text-[#1A1D26] focus:outline-none focus:border-[#8B7EF8] cursor-pointer"
-            >
-              <option value="all">Statut : Tous</option>
-              {Object.keys(INVOICE_STATUS_LABELS)
-                .filter((statusKey) => statusKey !== 'void')
-                .map((statusKey) => (
+          {/* Search + Status + Period */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative flex-1 sm:flex-initial">
+              <Search className="w-4 h-4 text-[#6B7280] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Rechercher N°, contact…"
+                aria-label="Rechercher une facture"
+                className="w-full sm:w-[210px] pl-9 pr-3 py-2 bg-white border border-[#E6E8EE] rounded-xl text-[13px] text-[#1A1D26] placeholder:text-[#6B7280] focus:outline-none focus:border-[#8B7EF8] focus:ring-2 focus:ring-[#8B7EF8]/15"
+              />
+            </div>
+
+            <div className="relative">
+              <select
+                value={statusFilter}
+                onChange={(e) => updateFilter({ status: e.target.value })}
+                aria-label="Filtrer par statut"
+                className="appearance-none bg-white border border-[#E6E8EE] rounded-xl pl-3.5 pr-9 py-2 text-[13px] font-medium text-[#1A1D26] focus:outline-none focus:border-[#8B7EF8] focus:ring-2 focus:ring-[#8B7EF8]/15 cursor-pointer"
+              >
+                <option value="all">Statut : Tous</option>
+                {Object.keys(INVOICE_STATUS_LABELS).map((statusKey) => (
                   <option key={statusKey} value={statusKey}>
                     {INVOICE_STATUS_LABELS[statusKey]}
                   </option>
                 ))}
-              <option value="archived">Archivée</option>
-            </select>
-            <ChevronDown className="w-4 h-4 text-[#6B7280] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </select>
+              <ChevronDown className="w-4 h-4 text-[#6B7280] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
+
+            <div className="relative">
+              <select
+                value={periodFilter}
+                onChange={(e) =>
+                  updateFilter({
+                    period: e.target.value,
+                    ...(e.target.value !== 'all' ? { dateFrom: '', dateTo: '' } : {}),
+                  })
+                }
+                aria-label="Filtrer par période rapide"
+                className="appearance-none bg-white border border-[#E6E8EE] rounded-xl pl-3.5 pr-9 py-2 text-[13px] font-medium text-[#1A1D26] focus:outline-none focus:border-[#8B7EF8] focus:ring-2 focus:ring-[#8B7EF8]/15 cursor-pointer"
+              >
+                <option value="all">Période : Toutes</option>
+                <option value="this_month">Ce mois</option>
+                <option value="last_month">Mois dernier</option>
+                <option value="quarter">Ce trimestre</option>
+              </select>
+              <ChevronDown className="w-4 h-4 text-[#6B7280] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
+          </div>
+        </div>
+
+        {/* Date Range Row */}
+        <div className="pt-3 border-t border-[#F2F3F7] flex flex-wrap items-center gap-2.5">
+          <div className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#6B7280] mr-1">
+            <Calendar className="w-3.5 h-3.5 text-[#7B6EF6]" />
+            <span>Plage de dates :</span>
           </div>
 
           <div className="relative">
             <select
-              value={periodFilter}
-              onChange={(e) =>
-                handleFilterResetPage(setPeriodFilter, e.target.value)
-              }
-              aria-label="Filtrer par période"
-              className="appearance-none bg-white border border-[#E6E8EE] rounded-xl pl-3.5 pr-9 py-2 text-[13px] font-medium text-[#1A1D26] focus:outline-none focus:border-[#8B7EF8] cursor-pointer"
+              value={dateField}
+              onChange={(e) => updateFilter({ dateField: e.target.value })}
+              aria-label="Champ de date à filtrer"
+              className="appearance-none bg-[#FAFAFC] border border-[#E6E8EE] rounded-xl pl-3 pr-8 py-1.5 text-[12.5px] font-medium text-[#374151] focus:outline-none focus:border-[#8B7EF8] cursor-pointer"
             >
-              <option value="all">Période</option>
-              <option value="this_month">Ce mois</option>
-              <option value="last_month">Mois dernier</option>
-              <option value="quarter">Ce trimestre</option>
+              <option value="issueDate">Date d'émission</option>
+              <option value="dueDate">Date d'échéance</option>
             </select>
-            <ChevronDown className="w-4 h-4 text-[#6B7280] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <ChevronDown className="w-3.5 h-3.5 text-[#6B7280] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
+
+          <label className="inline-flex items-center gap-1.5 text-[12.5px] text-[#4B5563]">
+            <span>Du</span>
+            <input
+              type="date"
+              value={dateFrom}
+              max={dateTo || undefined}
+              onChange={(e) =>
+                updateFilter({
+                  dateFrom: e.target.value,
+                  period: e.target.value ? 'all' : periodFilter,
+                })
+              }
+              aria-label="Date de début"
+              className="bg-white border border-[#E6E8EE] rounded-xl px-2.5 py-1.5 text-[12.5px] text-[#1A1D26] focus:outline-none focus:border-[#8B7EF8] focus:ring-2 focus:ring-[#8B7EF8]/15"
+            />
+          </label>
+
+          <label className="inline-flex items-center gap-1.5 text-[12.5px] text-[#4B5563]">
+            <span>Au</span>
+            <input
+              type="date"
+              value={dateTo}
+              min={dateFrom || undefined}
+              onChange={(e) =>
+                updateFilter({
+                  dateTo: e.target.value,
+                  period: e.target.value ? 'all' : periodFilter,
+                })
+              }
+              aria-label="Date de fin"
+              className="bg-white border border-[#E6E8EE] rounded-xl px-2.5 py-1.5 text-[12.5px] text-[#1A1D26] focus:outline-none focus:border-[#8B7EF8] focus:ring-2 focus:ring-[#8B7EF8]/15"
+            />
+          </label>
+
+          {isFetching && (
+            <span className="ml-auto text-[12px] text-[#7B6EF6] font-medium">
+              Actualisation…
+            </span>
+          )}
         </div>
+
+        {dateRangeError && (
+          <p role="alert" className="flex items-center gap-1.5 text-[12px] text-[#DC2626]">
+            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+            <span>{dateRangeError}</span>
+          </p>
+        )}
+
+        {/* Active Filter Chips */}
+        {activeChips.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <span className="inline-flex items-center gap-1 text-[11.5px] text-[#8C93A4]">
+              <Filter className="w-3 h-3" />
+              Filtres actifs :
+            </span>
+            {activeChips.map((chip) => (
+              <span
+                key={chip.key}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F5F3FF] border border-[#E4E0FE] text-[12px] font-medium text-[#5B4FD1]"
+              >
+                <span>{chip.label}</span>
+                <button
+                  type="button"
+                  onClick={chip.onClear}
+                  aria-label={`Retirer le filtre ${chip.label}`}
+                  className="hover:text-[#1A1D26]"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
       </div>
 
+      {/* Invoices Table with Status Badge & Balance */}
       <div className="bg-white rounded-2xl border border-[#ECEEF2] shadow-[0_1px_3px_rgba(16,24,40,0.03)] overflow-hidden">
-        <div className="overflow-x-hidden">
+        <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-[#FAFAFC] border-b border-[#F0F1F5] text-[12px] font-medium text-[#7A8194]">
                 <th className="py-3.5 px-5">N° facture</th>
                 <th className="py-3.5 px-4">Contact</th>
-                <th className="py-3.5 px-4 hidden xl:table-cell">Date de création</th>
+                <th className="py-3.5 px-4 hidden xl:table-cell">Émission</th>
                 <th className="py-3.5 px-4 hidden md:table-cell">Échéance</th>
                 <th className="py-3.5 px-4 text-right">Total</th>
+                <th className="py-3.5 px-4 text-right">Solde</th>
                 <th className="py-3.5 px-5">Statut</th>
                 <th className="py-3.5 px-5 text-right">
                   <span className="sr-only">Actions</span>
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#F2F3F7] text-[13px]">
+            <tbody
+              className={`divide-y divide-[#F2F3F7] text-[13px] transition-opacity ${
+                isFetching ? 'opacity-60' : 'opacity-100'
+              }`}
+            >
               {paginatedInvoices.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={7}
+                    colSpan={8}
                     className="py-12 px-5 text-center text-[#8C93A4]"
                   >
-                    {activeTab === 'archived'
-                      ? 'Aucune facture archivée.'
-                      : 'Aucune facture ne correspond à vos filtres.'}
+                    <p>Aucune facture ne correspond à vos filtres.</p>
+                    {activeChips.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleResetFilters}
+                        className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#F5F3FF] text-[#6B5CE7] text-[12.5px] font-medium hover:bg-[#ECE8FE]"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Réinitialiser les filtres</span>
+                      </button>
+                    )}
                   </td>
                 </tr>
               ) : (
-                paginatedInvoices.map((invoice) => (
-                  <tr
-                    key={invoice.id}
-                    className="hover:bg-[#FAF9FF]/70 transition-colors"
-                  >
-                    <td className="py-4 px-5 font-semibold text-[#1A1D26] whitespace-nowrap">
-                      {invoice.number}
-                    </td>
-                    <td className="py-4 px-4">
-                      <div className="flex items-center gap-3">
-                        <AvatarInitial name={invoice.contactName} />
-                        <div className="leading-tight">
-                          <p className="font-semibold text-[#1A1D26] break-words">
-                            {invoice.contactName}
-                          </p>
-                          <p className="text-[11.5px] text-[#8C93A4] break-all">
-                            {invoice.contactEmail}
-                          </p>
+                paginatedInvoices.map((invoice) => {
+                  const dir = getInvoiceDirection(invoice);
+                  const balance = getInvoiceBalance(invoice);
+                  const paidAmount = toNumber(invoice.paidAmount);
+
+                  let balanceColorClass = 'text-[#1A1D26]';
+                  if (invoice.status === 'void') {
+                    balanceColorClass = 'text-[#9CA3AF]';
+                  } else if (balance === 0) {
+                    balanceColorClass = 'text-[#15803D]';
+                  } else if (invoice.status === 'overdue') {
+                    balanceColorClass = 'text-[#DC2626]';
+                  } else if (invoice.status === 'partially_paid') {
+                    balanceColorClass = 'text-[#0E7490]';
+                  }
+
+                  return (
+                    <tr
+                      key={invoice.id}
+                      className="hover:bg-[#FAF9FF]/70 transition-colors"
+                    >
+                      <td className="py-4 px-5 whitespace-nowrap">
+                        <p className="font-semibold text-[#1A1D26]">
+                          {invoice.number}
+                        </p>
+                        <p className="text-[11px] font-medium text-[#8C93A4]">
+                          {dir === 'achat' ? 'Achat' : 'Vente'}
+                        </p>
+                      </td>
+                      <td className="py-4 px-4">
+                        <div className="flex items-center gap-3">
+                          <AvatarInitial name={invoice.contactName} />
+                          <div className="leading-tight">
+                            <p className="font-semibold text-[#1A1D26] break-words">
+                              {invoice.contactName}
+                            </p>
+                            <p className="text-[11.5px] text-[#8C93A4] break-all">
+                              {invoice.contactEmail}
+                            </p>
+                          </div>
                         </div>
-                      </div>
-                    </td>
-                    <td className="py-4 px-4 text-[#374151] whitespace-nowrap tabular-nums hidden xl:table-cell">
-                      {formatDateFR(invoice.createdAt)}
-                    </td>
-                    <td className="py-4 px-4 text-[#374151] whitespace-nowrap tabular-nums hidden md:table-cell">
-                      {formatDateFR(invoice.dueDate)}
-                    </td>
-                    <td className="py-4 px-4 text-right font-semibold text-[#1A1D26] whitespace-nowrap tabular-nums">
-                      {formatDZD(invoice.total)}
-                    </td>
-                    <td className="py-4 px-5">
-                      {isArchived(invoice) ? (
-                        <ArchivedBadge />
-                      ) : (
-                        <InvoiceStatusBadge status={invoice.status} />
-                      )}
-                    </td>
-                    <td className="py-4 px-5">
-                      <div className="flex items-center justify-end gap-2 text-[#8C93A4]">
-                        <button
-                          type="button"
-                          onClick={() => setPreviewInvoice(invoice)}
-                          title="Voir la facture"
-                          aria-label="Voir la facture"
-                          className="p-1.5 rounded-lg hover:bg-[#F3F4F8] hover:text-[#1A1D26] transition-colors"
-                        >
-                          <Eye className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPreviewInvoice(invoice)}
-                          title="Télécharger PDF"
-                          className="p-1.5 rounded-lg hover:bg-[#F3F4F8] hover:text-[#6B5CE7] transition-colors"
-                        >
-                          <FileText className="w-4 h-4" />
-                        </button>
-                        {!readOnly && (
+                      </td>
+                      <td className="py-4 px-4 text-[#374151] whitespace-nowrap tabular-nums hidden xl:table-cell">
+                        {formatDateFR(invoice.createdAt)}
+                      </td>
+                      <td className="py-4 px-4 text-[#374151] whitespace-nowrap tabular-nums hidden md:table-cell">
+                        {formatDateFR(invoice.dueDate)}
+                      </td>
+                      <td className="py-4 px-4 text-right font-medium text-[#374151] whitespace-nowrap tabular-nums">
+                        {formatDZD(invoice.total)}
+                      </td>
+                      <td className="py-4 px-4 text-right whitespace-nowrap tabular-nums">
+                        <p className={`font-semibold ${balanceColorClass}`}>
+                          {invoice.status === 'void' ? '—' : formatDZD(balance)}
+                        </p>
+                        {invoice.status === 'partially_paid' && paidAmount > 0 && (
+                          <p className="text-[11px] text-[#8C93A4]">
+                            Payé : {formatDZD(paidAmount)}
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-4 px-5">
+                        <div className="flex items-center gap-1.5">
+                          <InvoiceStatusBadge status={invoice.status} />
+                          {Boolean(invoice.archived) && invoice.status !== 'void' && (
+                            <ArchivedBadge />
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-4 px-5">
+                        <div className="flex items-center justify-end gap-2 text-[#8C93A4]">
                           <button
                             type="button"
-                            onClick={() => handleAskArchive(invoice)}
-                            title={isArchived(invoice) ? 'Restaurer la facture' : 'Archiver la facture'}
-                            aria-label={isArchived(invoice) ? 'Restaurer la facture' : 'Archiver la facture'}
+                            onClick={() => setPreviewInvoice(invoice)}
+                            title="Voir la facture"
+                            aria-label="Voir la facture"
+                            className="p-1.5 rounded-lg hover:bg-[#F3F4F8] hover:text-[#1A1D26] transition-colors"
+                          >
+                            <Eye className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPreviewInvoice(invoice)}
+                            title="Télécharger PDF"
                             className="p-1.5 rounded-lg hover:bg-[#F3F4F8] hover:text-[#6B5CE7] transition-colors"
                           >
-                            {isArchived(invoice) ? (
-                              <ArchiveRestore className="w-4 h-4" />
-                            ) : (
-                              <Archive className="w-4 h-4" />
-                            )}
+                            <FileText className="w-4 h-4" />
                           </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                          {!readOnly && (
+                            <button
+                              type="button"
+                              onClick={() => handleAskArchive(invoice)}
+                              title={isArchived(invoice) ? 'Restaurer la facture' : 'Archiver la facture'}
+                              aria-label={isArchived(invoice) ? 'Restaurer la facture' : 'Archiver la facture'}
+                              className="p-1.5 rounded-lg hover:bg-[#F3F4F8] hover:text-[#6B5CE7] transition-colors"
+                            >
+                              {isArchived(invoice) ? (
+                                <ArchiveRestore className="w-4 h-4" />
+                              ) : (
+                                <Archive className="w-4 h-4" />
+                              )}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
 
+        {/* Pagination Footer */}
         <div className="px-5 py-3.5 bg-[#FAFAFC] border-t border-[#F0F1F5] flex items-center justify-between text-[12px] text-[#8C93A4]">
           <span>
             {totalPages > 1
-              ? `Page ${safePage} sur ${totalPages}`
-              : `${filteredInvoices.length} facture${filteredInvoices.length > 1 ? 's' : ''}`}
+              ? `Page ${safePage} sur ${totalPages} · ${totalCount} facture${totalCount > 1 ? 's' : ''}`
+              : `${totalCount} facture${totalCount > 1 ? 's' : ''}`}
           </span>
 
           {totalPages > 1 && (
@@ -1341,7 +1633,7 @@ export function InvoicesList({
               <button
                 type="button"
                 disabled={safePage <= 1}
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                onClick={() => updateFilter({ page: Math.max(1, safePage - 1) })}
                 aria-label="Page précédente"
                 className="w-7 h-7 rounded-lg bg-white border border-[#E6E8EE] flex items-center justify-center text-[#4B5563] disabled:opacity-40 hover:bg-gray-50"
               >
@@ -1352,7 +1644,7 @@ export function InvoicesList({
                 <button
                   key={page}
                   type="button"
-                  onClick={() => setCurrentPage(page)}
+                  onClick={() => updateFilter({ page })}
                   className={`w-7 h-7 rounded-lg text-[12px] font-semibold transition-colors ${
                     page === safePage
                       ? 'bg-[#7E72F2] text-white shadow-xs'
@@ -1366,7 +1658,7 @@ export function InvoicesList({
               <button
                 type="button"
                 disabled={safePage >= totalPages}
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                onClick={() => updateFilter({ page: Math.min(totalPages, safePage + 1) })}
                 aria-label="Page suivante"
                 className="w-7 h-7 rounded-lg bg-white border border-[#E6E8EE] flex items-center justify-center text-[#4B5563] disabled:opacity-40 hover:bg-gray-50"
               >
@@ -1377,6 +1669,7 @@ export function InvoicesList({
         </div>
       </div>
 
+      {/* Archive / Restore Confirmation Modal */}
       {confirmAction && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/35 backdrop-blur-[1px]">
           <div
@@ -1398,7 +1691,7 @@ export function InvoicesList({
                 </h2>
                 <p className="mt-1 text-[13px] leading-snug text-[#6B7280]">
                   {confirmAction.archive
-                    ? `La facture ${confirmAction.invoice.number} sera retirée de la liste et placée dans « Archivées ». Vous pourrez la restaurer à tout moment.`
+                    ? `La facture ${confirmAction.invoice.number} sera marquée comme archivée. Vous pourrez la restaurer à tout moment.`
                     : `La facture ${confirmAction.invoice.number} sera remise dans la liste principale.`}
                 </p>
               </div>
@@ -1424,12 +1717,15 @@ export function InvoicesList({
         </div>
       )}
 
+      {/* Preview Modal */}
       {previewInvoice && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/35 backdrop-blur-[1px]">
           <div className={`bg-white rounded-2xl border border-[#ECEEF2] shadow-xl w-full max-w-md p-6 max-h-[90vh] overflow-y-auto ${HIDE_SCROLLBAR}`}>
             <div className="flex items-start justify-between mb-4">
               <div>
-                <p className="text-[12px] text-[#8C93A4]">Facture</p>
+                <p className="text-[12px] text-[#8C93A4]">
+                  {getInvoiceDirection(previewInvoice) === 'achat' ? "Facture d'achat" : 'Facture de vente'}
+                </p>
                 <h2 className="text-[18px] font-bold text-[#1A1D26]">
                   {previewInvoice.number}
                 </h2>
@@ -1445,7 +1741,9 @@ export function InvoicesList({
 
             <div className="mb-4 flex items-center gap-2">
               <InvoiceStatusBadge status={previewInvoice.status} />
-              {isArchived(previewInvoice) && <ArchivedBadge />}
+              {Boolean(previewInvoice.archived) && previewInvoice.status !== 'void' && (
+                <ArchivedBadge />
+              )}
             </div>
 
             <dl className="space-y-3 text-[13px] border-t border-[#F0F1F5] pt-4">
@@ -1456,7 +1754,7 @@ export function InvoicesList({
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-[#8C93A4]">Date de création</dt>
+                <dt className="text-[#8C93A4]">Date d'émission</dt>
                 <dd className="text-[#1A1D26]">
                   {formatDateFR(previewInvoice.createdAt)}
                 </dd>
@@ -1500,7 +1798,7 @@ export function InvoicesList({
                 </div>
               )}
 
-              {previewInvoice.subtotal != null && previewInvoice.tax != null && (
+              {previewInvoice.subtotal != null && (previewInvoice.tax != null || previewInvoice.taxTotal != null) && (
                 <>
                   <div className="flex justify-between pt-2 border-t border-[#F0F1F5]">
                     <dt className="text-[#8C93A4]">Sous-total</dt>
@@ -1511,7 +1809,7 @@ export function InvoicesList({
                   <div className="flex justify-between">
                     <dt className="text-[#8C93A4]">TVA</dt>
                     <dd className="text-[#1A1D26] tabular-nums">
-                      {formatDZD(previewInvoice.tax)}
+                      {formatDZD(previewInvoice.tax ?? previewInvoice.taxTotal)}
                     </dd>
                   </div>
                 </>
@@ -1519,8 +1817,30 @@ export function InvoicesList({
 
               <div className="flex justify-between pt-2 border-t border-[#F0F1F5]">
                 <dt className="font-semibold text-[#1A1D26]">Total TTC</dt>
-                <dd className="font-bold text-[#6B5CE7] tabular-nums">
+                <dd className="font-bold text-[#1A1D26] tabular-nums">
                   {formatDZD(previewInvoice.total)}
+                </dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-[#8C93A4]">Montant payé</dt>
+                <dd className="text-[#15803D] font-medium tabular-nums">
+                  {formatDZD(previewInvoice.paidAmount ?? 0)}
+                </dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="font-semibold text-[#1A1D26]">Solde restant</dt>
+                <dd
+                  className={`font-bold tabular-nums ${
+                    previewInvoice.status === 'overdue'
+                      ? 'text-[#DC2626]'
+                      : getInvoiceBalance(previewInvoice) === 0
+                        ? 'text-[#15803D]'
+                        : 'text-[#6B5CE7]'
+                  }`}
+                >
+                  {previewInvoice.status === 'void'
+                    ? '—'
+                    : formatDZD(getInvoiceBalance(previewInvoice))}
                 </dd>
               </div>
             </dl>
