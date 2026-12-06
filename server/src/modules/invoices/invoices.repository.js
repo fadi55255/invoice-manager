@@ -18,6 +18,7 @@ function mapInvoiceRow(row) {
     contactId: row.contact_id,
     contactName: row.contact_name,
     contactEmail: row.contact_email,
+    direction: row.direction,
     category: row.direction,
     createdAt: toIsoDate(row.issue_date),
     dueDate: toIsoDate(row.due_date),
@@ -36,8 +37,73 @@ const SORT_COLUMNS = {
   createdAt: 'i.issue_date',
   dueDate: 'i.due_date',
   total: 'i.total',
+  balance: 'i.balance',
   number: 'i.number',
 };
+
+/**
+ * Pure SQL filter builder for GET /api/invoices.
+ * Always scopes to `i.company_id = $1` so data never leaks across companies.
+ */
+export function buildInvoiceFilterWhereClause(filters) {
+  if (!filters.companyId) {
+    throw new Error('invoicesRepository.list requires filters.companyId');
+  }
+
+  const params = [filters.companyId];
+  const conditions = ['i.company_id = $1'];
+  const dateColumn = filters.dateField === 'dueDate' ? 'i.due_date' : 'i.issue_date';
+
+  if (filters.statuses && filters.statuses.length > 0) {
+    params.push(filters.statuses);
+    conditions.push(`i.status = ANY($${params.length}::text[])`);
+  }
+
+  if (filters.direction) {
+    params.push(filters.direction);
+    conditions.push(`i.direction = $${params.length}`);
+  }
+
+  if (filters.contactId) {
+    params.push(filters.contactId);
+    conditions.push(`i.contact_id = $${params.length}`);
+  }
+
+  if (filters.q) {
+    params.push(`%${filters.q}%`);
+    const p = `$${params.length}`;
+    conditions.push(
+      `(i.number ILIKE ${p} OR c.name ILIKE ${p} OR c.email ILIKE ${p})`
+    );
+  }
+
+  if (filters.dateFrom) {
+    params.push(filters.dateFrom);
+    conditions.push(`${dateColumn} >= $${params.length}::date`);
+  }
+
+  if (filters.dateTo) {
+    params.push(filters.dateTo);
+    conditions.push(`${dateColumn} <= $${params.length}::date`);
+  }
+
+  if (filters.period === 'this_month') {
+    conditions.push(
+      `date_trunc('month', ${dateColumn}) = date_trunc('month', CURRENT_DATE)`
+    );
+  } else if (filters.period === 'last_month') {
+    conditions.push(
+      `date_trunc('month', ${dateColumn}) = date_trunc('month', CURRENT_DATE - INTERVAL '1 month')`
+    );
+  } else if (filters.period === 'quarter') {
+    conditions.push(`${dateColumn} >= CURRENT_DATE - INTERVAL '3 months'`);
+  }
+
+  return {
+    whereClause: `WHERE ${conditions.join(' AND ')}`,
+    params,
+  };
+}
 
 // Company isolation: every query below is filtered by company_id.
 // An invoice of another company behaves exactly like an invoice that does not exist.
@@ -107,58 +173,7 @@ export const invoicesRepository = {
   },
 
   async list(filters) {
-    if (!filters.companyId) {
-      throw new Error('invoicesRepository.list requires filters.companyId');
-    }
-    const params = [filters.companyId];
-    const conditions = ['i.company_id = $1'];
-
-    if (filters.statuses && filters.statuses.length > 0) {
-      params.push(filters.statuses);
-      conditions.push(`i.status = ANY($${params.length}::text[])`);
-    }
-
-    if (filters.direction) {
-      params.push(filters.direction);
-      conditions.push(`i.direction = $${params.length}`);
-    }
-
-    if (filters.contactId) {
-      params.push(filters.contactId);
-      conditions.push(`i.contact_id = $${params.length}`);
-    }
-
-    if (filters.q) {
-      params.push(`%${filters.q}%`);
-      const p = `$${params.length}`;
-      conditions.push(
-        `(i.number ILIKE ${p} OR c.name ILIKE ${p} OR c.email ILIKE ${p})`
-      );
-    }
-
-    if (filters.dateFrom) {
-      params.push(filters.dateFrom);
-      conditions.push(`i.issue_date >= $${params.length}::date`);
-    }
-
-    if (filters.dateTo) {
-      params.push(filters.dateTo);
-      conditions.push(`i.issue_date <= $${params.length}::date`);
-    }
-
-    if (filters.period === 'this_month') {
-      conditions.push(
-        `date_trunc('month', i.issue_date) = date_trunc('month', CURRENT_DATE)`
-      );
-    } else if (filters.period === 'last_month') {
-      conditions.push(
-        `date_trunc('month', i.issue_date) = date_trunc('month', CURRENT_DATE - INTERVAL '1 month')`
-      );
-    } else if (filters.period === 'quarter') {
-      conditions.push(`i.issue_date >= CURRENT_DATE - INTERVAL '3 months'`);
-    }
-
-    const whereClause = `WHERE ${conditions.join(' AND ')}`;
+    const { whereClause, params } = buildInvoiceFilterWhereClause(filters);
 
     const countRes = await query(
       `SELECT COUNT(*)::text AS total

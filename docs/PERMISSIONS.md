@@ -19,6 +19,10 @@ Invoice Manager has three roles inside a company. A user only ever sees and chan
 | **Team** | See members & pending requests (`members.read`) | ✅ | ❌ | ❌ |
 | | Approve / reject requests, change roles, remove members (`members.manage`) | ✅ | ❌ | ❌ |
 | | Leave the company (`business.leave`) | ✅ * | ✅ | ✅ |
+| **Users** (`/users`) | See the users list (`members.read`) | ✅ | ❌ | ❌ |
+| | Create a user, change a role, deactivate / reactivate (`members.manage`) | ✅ ** | ❌ | ❌ |
+| **Profile** (`/profile`) | View my own profile (`profile.read`) | ✅ | ✅ | ✅ |
+| | Edit my name, e-mail, phone and password (`profile.update`) | ✅ | ✅ | ✅ |
 | **Contacts** | View contacts (`contacts.read`) | ✅ | ✅ | ✅ |
 | | Create a contact (`contacts.create`) | ✅ | ✅ | ❌ |
 | | Edit a contact (`contacts.update`) | ✅ | ✅ | ❌ |
@@ -37,11 +41,15 @@ Invoice Manager has three roles inside a company. A user only ever sees and chan
 
 \* The last active admin cannot leave, be removed or be demoted, so a company always keeps an admin.
 
+\*\* An admin cannot deactivate their own account, and the last active admin cannot be deactivated or demoted.
+
 ## Extra rules that apply to every role
 
 1. **Active membership required.** A user whose request is still `pending` (or was `rejected` / has `left`) cannot call any business endpoint (HTTP 403 `MEMBERSHIP_NOT_ACTIVE`).
 2. **Company isolation.** Every query is filtered by the user's `company_id`. A record that belongs to another company answers **404 Not found**, never 403, so its existence is not revealed.
 3. **The role is read from the database on every request**, not trusted from the JWT, so a role change or removal takes effect immediately.
+4. **Deactivated accounts** cannot log in (403 `ACCOUNT_DEACTIVATED`) and an already-issued token is refused at once (401). The account and its history are kept, and an admin can reactivate it.
+5. **Own profile only.** `/api/profile` has no user id in the URL: it always reads and writes the logged-in user. Fields such as `role`, `company_id` or `id` sent in the body are ignored.
 
 ## Where this is implemented
 

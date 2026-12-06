@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
   BrowserRouter,
   Routes,
@@ -16,9 +16,13 @@ import { ContactsList } from './pages/ContactsList';
 import { ContactForm } from './pages/ContactForm';
 import { InvoicesList } from './pages/InvoicesList';
 import { api, ApiError } from './api/api';
-import { listInvoices } from './api/invoicesApi';
+import { fetchInvoices } from './api/invoicesApi';
 import { INITIAL_CONTACTS, INITIAL_INVOICES } from './utils/mockData';
 import PaymentsPage from './pages/PaymentsPage';
+import TeamPage from './pages/TeamPage';
+import CompanySettings from './pages/CompanySettings';
+import UsersPage from './pages/UsersPage';
+import ProfilePage from './pages/ProfilePage';
 
 const WorkspaceDataContext = createContext(null);
 
@@ -97,17 +101,23 @@ function WorkspaceDataProvider({ children }) {
     return true;
   };
 
-  const toggleArchiveContact = async (id) => {
+  const toggleArchiveContact = async (id, currentlyArchived) => {
     setApiNotice(null);
     const target = contacts.find((c) => c.id === id);
-    if (!target) return false;
+    const isArchivedNow =
+      currentlyArchived !== undefined ? currentlyArchived : Boolean(target?.archived);
 
     if (dataMode === 'live') {
       try {
-        const updated = target.archived
+        const updated = isArchivedNow
           ? await api.restoreContact(id)
           : await api.archiveContact(id);
-        setContacts((prev) => prev.map((c) => (c.id === id ? updated : c)));
+        setContacts((prev) => {
+          const exists = prev.some((c) => c.id === id);
+          return exists
+            ? prev.map((c) => (c.id === id ? updated : c))
+            : [updated, ...prev];
+        });
         return true;
       } catch (err) {
         setApiNotice(
@@ -128,6 +138,7 @@ function WorkspaceDataProvider({ children }) {
   return (
     <WorkspaceDataContext.Provider
       value={{
+        dataMode,
         contacts,
         invoices,
         apiNotice,
@@ -161,13 +172,83 @@ function ApiNoticeBanner() {
 
 function ContactsListRoute() {
   const navigate = useNavigate();
-  const { contacts, setApiNotice, toggleArchiveContact } = useWorkspaceData();
+  const {
+    dataMode,
+    contacts: fallbackContacts,
+    setApiNotice,
+    toggleArchiveContact,
+  } = useWorkspaceData();
+
+  const [filters, setFilters] = useState({
+    activeTab: 'all',
+    city: 'all',
+    q: '',
+  });
+  const [filteredContacts, setFilteredContacts] = useState([]);
+  const [counts, setCounts] = useState({ all: 0, client: 0, fournisseur: 0, archived: 0 });
+  const [cities, setCities] = useState([]);
+  const [isFetching, setIsFetching] = useState(false);
+  const [serverReady, setServerReady] = useState(false);
+
+  const loadFilteredContacts = useCallback(async (activeFilters) => {
+    setIsFetching(true);
+    try {
+      const typeParam =
+        activeFilters.activeTab === 'client' || activeFilters.activeTab === 'fournisseur'
+          ? activeFilters.activeTab
+          : 'all';
+      const archivedParam = activeFilters.activeTab === 'archived' ? 'true' : 'false';
+
+      const res = await api.getContacts({
+        type: typeParam,
+        archived: archivedParam,
+        city: activeFilters.city !== 'all' ? activeFilters.city : undefined,
+        q: activeFilters.q || undefined,
+        limit: 100,
+      });
+
+      setFilteredContacts(res.data || []);
+      if (res.counts) setCounts(res.counts);
+      if (res.cities) setCities(res.cities);
+      setServerReady(true);
+    } catch {
+      setServerReady(false);
+    } finally {
+      setIsFetching(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (dataMode === 'mock') {
+      setServerReady(false);
+      return;
+    }
+    loadFilteredContacts(filters);
+  }, [dataMode, filters, loadFilteredContacts]);
+
+  const handleFiltersChange = useCallback((patch) => {
+    setFilters((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleToggleArchive = async (id) => {
+    const current = filteredContacts.find((c) => c.id === id);
+    const ok = await toggleArchiveContact(id, current?.archived);
+    if (ok && serverReady) {
+      await loadFilteredContacts(filters);
+    }
+  };
 
   return (
     <>
       <ApiNoticeBanner />
       <ContactsList
-        contacts={contacts}
+        contacts={serverReady ? filteredContacts : fallbackContacts}
+        serverFiltering={serverReady}
+        filters={filters}
+        onFiltersChange={handleFiltersChange}
+        counts={counts}
+        cities={cities}
+        isFetching={isFetching}
         onAddNew={() => {
           setApiNotice(null);
           navigate('/contacts/new');
@@ -176,7 +257,7 @@ function ContactsListRoute() {
           setApiNotice(null);
           navigate(`/contacts/${contact.id}/edit`);
         }}
-        onToggleArchive={toggleArchiveContact}
+        onToggleArchive={handleToggleArchive}
       />
     </>
   );
@@ -188,7 +269,24 @@ function ContactFormRoute() {
   const { contacts, setApiNotice, saveContact, toggleArchiveContact } =
     useWorkspaceData();
 
-  const editingContact = id ? contacts.find((c) => c.id === id) || null : null;
+  const [fetchedContact, setFetchedContact] = useState(null);
+  const localMatch = id ? contacts.find((c) => c.id === id) || null : null;
+
+  useEffect(() => {
+    if (!id || localMatch) return undefined;
+    let cancelled = false;
+    api
+      .getContactById(id)
+      .then((c) => {
+        if (!cancelled) setFetchedContact(c);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [id, localMatch]);
+
+  const editingContact = localMatch || fetchedContact;
 
   const handleSave = async (values, existingId) => {
     const ok = await saveContact(values, existingId);
@@ -196,7 +294,7 @@ function ContactFormRoute() {
   };
 
   const handleArchive = async (contactId) => {
-    const ok = await toggleArchiveContact(contactId);
+    const ok = await toggleArchiveContact(contactId, editingContact?.archived);
     if (ok) navigate('/contacts');
   };
 
@@ -204,7 +302,7 @@ function ContactFormRoute() {
     <>
       <ApiNoticeBanner />
       <ContactForm
-        key={id || 'new'}
+        key={`${id || 'new'}-${editingContact?.id || ''}`}
         initialContact={editingContact}
         onSave={handleSave}
         onCancel={() => {
@@ -217,53 +315,58 @@ function ContactFormRoute() {
   );
 }
 
+const DEFAULT_INVOICE_FILTERS = {
+  direction: 'all',
+  status: 'all',
+  dateFrom: '',
+  dateTo: '',
+  dateField: 'issueDate',
+  period: 'all',
+  q: '',
+  page: 1,
+  limit: 8,
+};
+
 function InvoicesListRoute() {
+  const [filters, setFilters] = useState(DEFAULT_INVOICE_FILTERS);
   const [invoices, setInvoices] = useState([]);
+  const [pagination, setPagination] = useState({ page: 1, limit: 8, total: 0, totalPages: 1 });
+  const [summary, setSummary] = useState(null);
   const [contacts, setContacts] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [isFetching, setIsFetching] = useState(false);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [loadError, setLoadError] = useState('');
 
+  // Load contacts once for the create-invoice form dropdown
   useEffect(() => {
     let cancelled = false;
-
-    async function loadLists() {
-      try {
-        const [loadedInvoices, loadedContacts] = await Promise.all([
-          listInvoices(),
-          api.listContacts(),
-        ]);
-        if (!cancelled) {
-          setInvoices(loadedInvoices);
-          setContacts(loadedContacts);
-          setHasLoaded(true);
-          setLoadError('');
-        }
-      } catch (error) {
-        if (!cancelled) {
-          setLoadError(
-            error instanceof ApiError && error.status === 401
-              ? 'Votre session a expiré. Reconnectez-vous.'
-              : error instanceof ApiError && error.status === 403
-                ? 'Vous n’avez pas accès aux factures ou aux contacts.'
-                : 'Impossible de charger les factures et contacts. Vérifiez que le serveur est démarré.'
-          );
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-
-    loadLists();
+    api
+      .listContacts()
+      .then((loadedContacts) => {
+        if (!cancelled) setContacts(loadedContacts);
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
   }, []);
 
-  const reloadInvoices = async () => {
+  const loadFilteredInvoices = useCallback(async (activeFilters) => {
+    // Skip API call while user has an invalid date range selected
+    if (activeFilters.dateFrom && activeFilters.dateTo && activeFilters.dateFrom > activeFilters.dateTo) {
+      return;
+    }
+
+    setIsFetching(true);
     try {
-      const loadedInvoices = await listInvoices();
-      setInvoices(loadedInvoices);
+      const response = await fetchInvoices(activeFilters);
+      setInvoices(response.data || []);
+      setPagination(
+        response.pagination || { page: 1, limit: activeFilters.limit, total: 0, totalPages: 1 }
+      );
+      if (response.summary) setSummary(response.summary);
+      setHasLoaded(true);
       setLoadError('');
     } catch (error) {
       setLoadError(
@@ -271,12 +374,29 @@ function InvoicesListRoute() {
           ? 'Votre session a expiré. Reconnectez-vous.'
           : error instanceof ApiError && error.status === 403
             ? 'Vous n’avez pas accès aux factures.'
-            : 'Impossible d’actualiser les factures. Vérifiez que le serveur est démarré.'
+            : error instanceof ApiError && error.status === 400
+              ? error.message
+              : 'Impossible de charger les factures. Vérifiez que le serveur est démarré.'
       );
+    } finally {
+      setInitialLoading(false);
+      setIsFetching(false);
     }
-  };
+  }, []);
 
-  if (loading) {
+  useEffect(() => {
+    loadFilteredInvoices(filters);
+  }, [filters, loadFilteredInvoices]);
+
+  const handleFiltersChange = useCallback((patch) => {
+    setFilters((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const reloadInvoices = useCallback(() => {
+    loadFilteredInvoices(filters);
+  }, [filters, loadFilteredInvoices]);
+
+  if (initialLoading) {
     return <p className="text-[14px] text-[#6B7280]">Chargement des factures...</p>;
   }
 
@@ -294,12 +414,14 @@ function InvoicesListRoute() {
         <InvoicesList
           invoices={invoices}
           contacts={contacts}
+          serverFiltering
+          filters={filters}
+          onFiltersChange={handleFiltersChange}
+          pagination={pagination}
+          summary={summary}
+          isFetching={isFetching}
           onInvoiceCreated={reloadInvoices}
           onInvoiceReplaced={reloadInvoices}
-          onCreateInvoice={() => alert('Route /invoices/new à brancher')}
-          onEditInvoice={(inv) =>
-            alert(`Édition du brouillon ${inv.number} à brancher`)
-          }
         />
       )}
     </>
@@ -310,6 +432,12 @@ function ProtectedRoute({ children }) {
   const { user, loading } = useAuth();
   if (loading) return null;
   return user ? children : <Navigate to="/login" replace />;
+}
+
+/** Sends users without the permission back to the dashboard (the API also refuses with 403). */
+function PermissionRoute({ action, children }) {
+  const { can } = useAuth();
+  return can(action) ? children : <Navigate to="/dashboard" replace />;
 }
 
 function PlaceholderPage({ title, subtitle }) {
@@ -366,12 +494,14 @@ export default function App() {
             <Route
               path="/users"
               element={
-                <PlaceholderPage
-                  title="Users & Membership"
-                  subtitle="Approve membership requests, manage roles, and share your Business Identifier"
-                />
+                <PermissionRoute action="members.read">
+                  <UsersPage />
+                </PermissionRoute>
               }
             />
+            <Route path="/profile" element={<ProfilePage />} />
+            <Route path="/business/team" element={<TeamPage />} />
+            <Route path="/settings" element={<CompanySettings />} />
           </Route>
 
           {/* Default Redirect */}

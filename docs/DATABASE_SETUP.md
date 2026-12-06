@@ -11,8 +11,9 @@ The database schema lives in `server/databases/sql/`. Each file is a **migration
 | `005_create_companies_and_users.sql` | Companies and users |
 | `006_company_ownership.sql` | Every record belongs to a company (company isolation) |
 | `007_company_details.sql` | Company address, phone, e-mail, NIF and logo |
+| `008_users_profile.sql` | Users: phone, last login, deactivation (**no new table**, only new columns on `users`) |
 
-> Migrations 006 and 007 are safe to run more than once.
+> Migrations 006, 007 and 008 are safe to run more than once.
 
 ## 1. Run the migrations
 
@@ -20,7 +21,7 @@ The database schema lives in `server/databases/sql/`. Each file is a **migration
 2. Open the next migration file from `server/databases/sql/`, copy **all** of its content, paste it, click **Run**.
 3. You should see `Success. No rows returned`. Repeat for each file, in number order.
 
-Already ran 001–005 earlier? Then only run **006** and **007**.
+Already ran 001–007 earlier? Then only run **008**.
 
 ## 2. Check it worked
 
@@ -32,6 +33,15 @@ WHERE table_name = 'companies' ORDER BY ordinal_position;
 ```
 
 You should see `owner_id`, `address`, `city`, `postal_code`, `country`, `phone`, `email`, `tax_id`, `logo_url`.
+
+For migration 008:
+
+```sql
+SELECT column_name FROM information_schema.columns
+WHERE table_name = 'users' AND column_name IN ('phone', 'last_login_at', 'deactivated_at', 'created_by');
+```
+
+You should see the 4 columns.
 
 ## 3. Connect the server
 
