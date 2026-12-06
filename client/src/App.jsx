@@ -21,6 +21,7 @@ import { INITIAL_CONTACTS, INITIAL_INVOICES } from './utils/mockData';
 import TeamPage from './pages/TeamPage';
 import CompanySettings from './pages/CompanySettings';
 import UsersPage from './pages/UsersPage';
+import ProfilePage from './pages/ProfilePage';
 
 const WorkspaceDataContext = createContext(null);
 
@@ -502,6 +503,7 @@ export default function App() {
                 </PermissionRoute>
               }
             />
+            <Route path="/profile" element={<ProfilePage />} />
             <Route path="/business/team" element={<TeamPage />} />
             <Route path="/settings" element={<CompanySettings />} />
           </Route>

@@ -4,6 +4,7 @@
  */
 import { NavLink } from 'react-router-dom';
 import {
+  CircleUser,
   LayoutGrid,
   Users,
   FileText,
@@ -124,6 +125,7 @@ export default function Sidebar({ isOpen, onClose }) {
             </div>
           )}
           <div className="space-y-1">
+            <SidebarLink label="Mon profil" to="/profile" icon={CircleUser} onClick={onClose} />
             <SidebarLink label="Paramètres" to="/settings" icon={Settings} onClick={onClose} />
             <button
               type="button"
@@ -135,7 +137,12 @@ export default function Sidebar({ isOpen, onClose }) {
             </button>
           </div>
 
-          <div className="mt-4 pt-4 border-t border-[#ECEEF2] flex items-center gap-3 px-3">
+          <NavLink
+            to="/profile"
+            onClick={onClose}
+            title="Mon profil"
+            className="mt-4 pt-4 border-t border-[#ECEEF2] flex items-center gap-3 px-3 rounded-[8px] hover:opacity-80 transition-opacity"
+          >
             <div className="w-10 h-10 rounded-full bg-[#EDECFC] text-[#6B5CE7] flex items-center justify-center text-[14px] font-bold shrink-0">
               {displayName.charAt(0).toUpperCase()}
             </div>
@@ -143,7 +150,7 @@ export default function Sidebar({ isOpen, onClose }) {
               <p className="text-[13.5px] font-semibold text-[#1A1D26] truncate">{displayName}</p>
               <p className="text-[12px] text-[#8C93A4] truncate">{role}</p>
             </div>
-          </div>
+          </NavLink>
         </div>
       </aside>
     </>
