@@ -6,6 +6,7 @@ import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { businessesRouter } from './modules/businesses/businesses.routes.js';
 import { usersRouter } from './modules/users/users.routes.js';
+import { profileRouter } from './modules/profile/profile.routes.js';
 
 const app = express();
 
@@ -28,6 +29,7 @@ app.use('/api/invoices', invoicesRouter);
 app.use('/api/auth', authRouter);
 app.use('/api/business', businessesRouter);
 app.use('/api/users', usersRouter);
+app.use('/api/profile', profileRouter);
 
 // 3. Error handlers (always after all routes)
 app.use(notFoundHandler);

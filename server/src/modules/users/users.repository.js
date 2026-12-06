@@ -142,6 +142,14 @@ export const usersRepository = {
     return mapUserRow(result.rows[0]);
   },
 
+  async findCompanySummary(companyId) {
+    const result = await query(
+      'SELECT id, name, identifier FROM companies WHERE id = $1',
+      [companyId]
+    );
+    return result.rows[0] ?? null;
+  },
+
   async getPasswordHash(id) {
     const result = await query('SELECT password_hash FROM users WHERE id = $1', [id]);
     return result.rows[0]?.password_hash ?? null;
