@@ -18,6 +18,7 @@ import { InvoicesList } from './pages/InvoicesList';
 import { api, ApiError } from './api/api';
 import { listInvoices } from './api/invoicesApi';
 import { INITIAL_CONTACTS, INITIAL_INVOICES } from './utils/mockData';
+import PaymentsPage from './pages/PaymentsPage';
 
 const WorkspaceDataContext = createContext(null);
 
@@ -360,12 +361,7 @@ export default function App() {
             <Route path="/invoices" element={<InvoicesListRoute />} />
             <Route
               path="/payments"
-              element={
-                <PlaceholderPage
-                  title="Payments"
-                  subtitle="Record and monitor full or partial payments"
-                />
-              }
+              element={<PaymentsPage />}
             />
             <Route
               path="/users"
