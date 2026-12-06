@@ -52,6 +52,26 @@ export const invoicesService = {
     return invoice;
   },
 
+  async sendInvoice(companyId, id, user) {
+    const result = await invoicesRepository.sendInvoice(companyId, id, user.id);
+    if (result.kind === 'not_found') {
+      throw new AppError(404, 'Facture introuvable.', 'INVOICE_NOT_FOUND');
+    }
+    if (result.kind === 'status') {
+      throw new AppError(400, 'Seule une facture brouillon peut être envoyée.', 'INVALID_STATUS_TRANSITION');
+    }
+
+    await logActivity({
+      entityType: 'invoice',
+      entityId: id,
+      action: 'sent',
+      actor: user,
+      metadata: { number: result.invoice.number, status: result.invoice.status },
+    });
+
+    return invoicesRepository.findByIdWithDetails(companyId, id);
+  },
+
   getStatusesMetadata() {
     return Object.values(INVOICE_STATUS_METADATA);
   },

@@ -25,6 +25,20 @@ invoicesRouter.post('/', requirePermission('invoices.create'), async (req, res, 
   }
 });
 
+invoicesRouter.post(
+  '/:id/send',
+  requirePermission('invoices.send'),
+  async (req, res, next) => {
+    try {
+      const { id } = invoiceIdParamSchema.parse(req.params);
+      const invoice = await invoicesService.sendInvoice(req.user.company_id, id, req.user);
+      res.json({ data: invoice });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 invoicesRouter.get(
   '/statuses',
   requirePermission('invoices.read'),

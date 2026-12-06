@@ -1,6 +1,7 @@
 import { pool, query } from '../../config/pool.js';
 import { nextInvoiceNumber } from './invoice.numbering.js';
 import { INVOICE_STATUS_METADATA } from '../../shared/invoiceStatuses.js';
+import { assertCanTransition } from '../../shared/invoiceStatuses.js';
 
 function toIsoDate(val) {
   if (val instanceof Date) {
@@ -108,6 +109,49 @@ export function buildInvoiceFilterWhereClause(filters) {
 // Company isolation: every query below is filtered by company_id.
 // An invoice of another company behaves exactly like an invoice that does not exist.
 export const invoicesRepository = {
+  async sendInvoice(companyId, id, userId) {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await client.query(
+        `SELECT id, number, status, due_date < CURRENT_DATE AS is_overdue, balance > 0 AS has_balance
+         FROM invoices
+         WHERE id = $1 AND company_id = $2
+         FOR UPDATE`,
+        [id, companyId]
+      );
+      if (result.rowCount === 0) {
+        await client.query('ROLLBACK');
+        return { kind: 'not_found' };
+      }
+
+      const invoice = result.rows[0];
+      if (invoice.status !== 'draft') {
+        await client.query('ROLLBACK');
+        return { kind: 'status', status: invoice.status };
+      }
+
+      const nextStatus = invoice.is_overdue && invoice.has_balance ? 'overdue' : 'sent';
+      assertCanTransition(invoice.status, nextStatus);
+
+      const updateResult = await client.query(
+        `UPDATE invoices
+         SET status = $1, sent_at = NOW(), updated_by = $2, updated_at = NOW()
+         WHERE id = $3 AND company_id = $4
+         RETURNING id, number, status, sent_at`,
+        [nextStatus, userId, id, companyId]
+      );
+
+      await client.query('COMMIT');
+      return { kind: 'sent', invoice: updateResult.rows[0] };
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  },
+
   async createDraft(companyId, data, userId) {
     const client = await pool.connect();
     try {
