@@ -2,6 +2,7 @@ import { pool, query } from '../../config/pool.js';
 import { nextInvoiceNumber } from './invoice.numbering.js';
 import { INVOICE_STATUS_METADATA } from '../../shared/invoiceStatuses.js';
 import { assertCanTransition } from '../../shared/invoiceStatuses.js';
+import { AppError } from '../../shared/errors.js';
 
 function toIsoDate(val) {
   if (val instanceof Date) {
@@ -109,12 +110,175 @@ export function buildInvoiceFilterWhereClause(filters) {
 // Company isolation: every query below is filtered by company_id.
 // An invoice of another company behaves exactly like an invoice that does not exist.
 export const invoicesRepository = {
+  async requestVoid(companyId, id, userId, reason) {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await client.query(
+        `SELECT status, void_status
+         FROM invoices
+         WHERE id = $1 AND company_id = $2
+         FOR UPDATE`,
+        [id, companyId]
+      );
+      if (result.rowCount === 0) {
+        await client.query('ROLLBACK');
+        throw new AppError(404, 'Facture introuvable.', 'INVOICE_NOT_FOUND');
+      }
+
+      const invoice = result.rows[0];
+      if (invoice.status === 'void' || invoice.status === 'paid') {
+        await client.query('ROLLBACK');
+        throw new AppError(
+          400,
+          'Une facture payée ou annulée ne peut pas être annulée.',
+          'INVOICE_CANNOT_BE_VOIDED'
+        );
+      }
+      if (invoice.void_status === 'pending') {
+        await client.query('ROLLBACK');
+        throw new AppError(
+          409,
+          'Une demande d’annulation est déjà en attente.',
+          'VOID_REQUEST_PENDING'
+        );
+      }
+
+      await client.query(
+        `UPDATE invoices
+         SET void_status = 'pending',
+             void_reason = $1,
+             void_requested_by = $2,
+             void_requested_at = NOW(),
+             void_rejection_reason = NULL,
+             updated_by = $2,
+             updated_at = NOW()
+         WHERE id = $3 AND company_id = $4`,
+        [reason, userId, id, companyId]
+      );
+      await client.query('COMMIT');
+      return { id };
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  },
+
+  async approveVoid(companyId, id, userId, reason) {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await client.query(
+        `SELECT status, void_status, void_reason
+         FROM invoices
+         WHERE id = $1 AND company_id = $2
+         FOR UPDATE`,
+        [id, companyId]
+      );
+      if (result.rowCount === 0) {
+        await client.query('ROLLBACK');
+        throw new AppError(404, 'Facture introuvable.', 'INVOICE_NOT_FOUND');
+      }
+
+      const invoice = result.rows[0];
+      if (invoice.status === 'void' || invoice.status === 'paid') {
+        await client.query('ROLLBACK');
+        throw new AppError(
+          400,
+          'Une facture payée ou annulée ne peut pas être annulée.',
+          'INVOICE_CANNOT_BE_VOIDED'
+        );
+      }
+
+      const finalReason =
+        invoice.void_status === 'pending' ? invoice.void_reason : reason?.trim();
+      if (!finalReason) {
+        await client.query('ROLLBACK');
+        throw new AppError(
+          400,
+          'Un motif d’annulation est obligatoire.',
+          'VOID_REASON_REQUIRED'
+        );
+      }
+
+      assertCanTransition(invoice.status, 'void');
+      await client.query(
+        `UPDATE invoices
+         SET status = 'void',
+             void_status = 'approved',
+             void_reason = $1,
+             void_approved_by = $2,
+             void_approved_at = NOW(),
+             voided_at = NOW(),
+             updated_by = $2,
+             updated_at = NOW()
+         WHERE id = $3 AND company_id = $4`,
+        [finalReason, userId, id, companyId]
+      );
+      await client.query('COMMIT');
+      return { id };
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  },
+
+  async rejectVoid(companyId, id, userId, rejectionReason) {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await client.query(
+        `SELECT status, void_status
+         FROM invoices
+         WHERE id = $1 AND company_id = $2
+         FOR UPDATE`,
+        [id, companyId]
+      );
+      if (result.rowCount === 0) {
+        await client.query('ROLLBACK');
+        throw new AppError(404, 'Facture introuvable.', 'INVOICE_NOT_FOUND');
+      }
+      if (result.rows[0].void_status !== 'pending') {
+        await client.query('ROLLBACK');
+        throw new AppError(
+          409,
+          'Aucune demande d’annulation en attente pour cette facture.',
+          'VOID_REQUEST_NOT_PENDING'
+        );
+      }
+
+      await client.query(
+        `UPDATE invoices
+         SET void_status = 'rejected',
+             void_rejection_reason = $1,
+             void_approved_by = $2,
+             void_approved_at = NOW(),
+             updated_by = $2,
+             updated_at = NOW()
+         WHERE id = $3 AND company_id = $4`,
+        [rejectionReason?.trim() || null, userId, id, companyId]
+      );
+      await client.query('COMMIT');
+      return { id };
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  },
+
   async sendInvoice(companyId, id, userId) {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
       const result = await client.query(
-        `SELECT id, number, status, due_date < CURRENT_DATE AS is_overdue, balance > 0 AS has_balance
+        `SELECT id, number, status, void_status,
+                due_date < CURRENT_DATE AS is_overdue, balance > 0 AS has_balance
          FROM invoices
          WHERE id = $1 AND company_id = $2
          FOR UPDATE`,
@@ -126,6 +290,14 @@ export const invoicesRepository = {
       }
 
       const invoice = result.rows[0];
+      if (invoice.status === 'void') {
+        await client.query('ROLLBACK');
+        return { kind: 'void' };
+      }
+      if (invoice.void_status === 'pending') {
+        await client.query('ROLLBACK');
+        return { kind: 'pending' };
+      }
       if (invoice.status !== 'draft') {
         await client.query('ROLLBACK');
         return { kind: 'status', status: invoice.status };

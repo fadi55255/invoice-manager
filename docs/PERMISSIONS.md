@@ -32,6 +32,7 @@ Invoice Manager has three roles inside a company. A user only ever sees and chan
 | | Create a draft (`invoices.create`) | ✅ | ✅ | ❌ |
 | | Edit a draft (`invoices.update`) | ✅ | ✅ | ❌ |
 | | Send an invoice (`invoices.send`) | ✅ | ✅ | ❌ |
+| | Request an invoice void (`invoices.void_request`) | ✅ | ✅ | ❌ |
 | | Void / archive an invoice (`invoices.void`) | ✅ | ❌ | ❌ |
 | **Payments** | View payments (`payments.read`) | ✅ | ✅ | ✅ |
 | | Record a payment (`payments.record`) | ✅ | ✅ | ❌ |

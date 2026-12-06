@@ -185,6 +185,28 @@ export const invoiceIdParamSchema = z.object({
   id: z.string().uuid('Identifiant de facture invalide.'),
 });
 
+export const voidRequestSchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(5, 'Le motif d’annulation doit contenir au moins 5 caractères.'),
+});
+
+export const voidApproveSchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(5, 'Le motif d’annulation doit contenir au moins 5 caractères.')
+    .optional(),
+});
+
+export const voidRejectSchema = z.object({
+  rejection_reason: z
+    .string()
+    .trim()
+    .optional(),
+});
+
 export const listInvoicesQuerySchema = z
   .object({
     status: z.union([z.string(), z.array(z.string())]).optional(),

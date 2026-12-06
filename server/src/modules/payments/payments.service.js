@@ -23,6 +23,13 @@ export const paymentsService = {
     if (result.kind === 'not_found') {
       throw new AppError(404, 'Facture introuvable.', 'INVOICE_NOT_FOUND');
     }
+    if (result.kind === 'pending') {
+      throw new AppError(
+        409,
+        'Cette facture fait l’objet d’une demande d’annulation en attente.',
+        'VOID_REQUEST_PENDING'
+      );
+    }
     if (result.kind === 'status') {
       throw new AppError(
         400,

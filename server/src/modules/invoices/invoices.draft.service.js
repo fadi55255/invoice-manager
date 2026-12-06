@@ -27,25 +27,34 @@ async function inTransaction(fn) {
 }
 
 // Locks the row so two people cannot edit/send the same draft at the same time.
-async function lockDraft(client, id) {
-  const { rows } = await client.query('SELECT * FROM invoices WHERE id = $1 FOR UPDATE', [id]);
+async function lockDraft(client, id, companyId) {
+  const { rows } = await client.query(
+    'SELECT * FROM invoices WHERE id = $1 AND company_id = $2 FOR UPDATE',
+    [id, companyId]
+  );
   const invoice = rows[0];
   if (!invoice) throw new AppError(404, 'Facture introuvable.', 'INVOICE_NOT_FOUND');
+  if (invoice.void_status === 'pending') {
+    throw new AppError(409, 'Cette facture fait l’objet d’une demande d’annulation en attente.', 'VOID_REQUEST_PENDING');
+  }
+  if (invoice.status === 'void') {
+    throw new AppError(400, 'Impossible de modifier ou supprimer une facture annulée.', 'INVOICE_VOID');
+  }
   if (invoice.status !== 'draft') throw new AppError(409, NOT_DRAFT_MSG, 'INVOICE_NOT_DRAFT');
   return invoice;
 }
 
 function logActivity(client, id, action, user, metadata = {}) {
   return client.query(
-    `INSERT INTO activity_logs (entity_type, entity_id, action, actor_id, actor_email, actor_role, metadata)
-     VALUES ('invoice', $1, $2, $3, $4, $5, $6::jsonb)`,
-    [id, action, user.id, user.email, user.role, JSON.stringify(metadata)]
+    `INSERT INTO activity_logs (entity_type, entity_id, action, actor_id, actor_email, actor_role, metadata, company_id)
+     VALUES ('invoice', $1, $2, $3, $4, $5, $6::jsonb, $7)`,
+    [id, action, user.id, user.email, user.role, JSON.stringify(metadata), user.company_id]
   );
 }
 
 export async function updateDraft(id, body, user) {
   await inTransaction(async (client) => {
-    const current = await lockDraft(client, id);
+    const current = await lockDraft(client, id, user.company_id);
 
     const contactId = body.contactId ?? current.contact_id;
     const issueDate = body.issueDate ?? toYmd(current.issue_date);
@@ -55,7 +64,10 @@ export async function updateDraft(id, body, user) {
     }
 
     if (body.contactId) {
-      const c = await client.query('SELECT 1 FROM contacts WHERE id = $1 AND is_archived = false', [contactId]);
+      const c = await client.query(
+        'SELECT 1 FROM contacts WHERE id = $1 AND is_archived = false AND company_id = $2',
+        [contactId, user.company_id]
+      );
       if (!c.rowCount) throw new AppError(400, 'Contact introuvable ou archivé.', 'INVALID_CONTACT');
     }
 
@@ -66,8 +78,8 @@ export async function updateDraft(id, body, user) {
       `UPDATE invoices
           SET contact_id = $1, issue_date = $2, due_date = $3, notes = $4,
               subtotal = $5, tax_total = $6, total = $7, updated_by = $8, updated_at = NOW()
-        WHERE id = $9`,
-      [contactId, issueDate, dueDate, body.notes ?? current.notes, calc.subtotal, calc.tax, calc.total, user.id, id]
+        WHERE id = $9 AND company_id = $10`,
+      [contactId, issueDate, dueDate, body.notes ?? current.notes, calc.subtotal, calc.tax, calc.total, user.id, id, user.company_id]
     );
 
     // line_total / line_tax are generated columns: do not insert them.
@@ -83,26 +95,29 @@ export async function updateDraft(id, body, user) {
     await logActivity(client, id, 'draft_updated', user, { number: current.number, total: calc.total });
   });
 
-  return getDraftEditorData(id);
+  return getDraftEditorData(id, user.company_id);
 }
 
 export async function deleteDraft(id, user) {
   await inTransaction(async (client) => {
-    const current = await lockDraft(client, id);
-    await client.query('DELETE FROM invoices WHERE id = $1', [id]); // invoice_items cascade
+    const current = await lockDraft(client, id, user.company_id);
+    await client.query(
+      'DELETE FROM invoices WHERE id = $1 AND company_id = $2',
+      [id, user.company_id]
+    ); // invoice_items cascade
     await logActivity(client, id, 'draft_deleted', user, { number: current.number });
   });
 }
 
 // Everything the edit screen needs, in one call (own SQL: independent from invoices.service.js).
-export async function getDraftEditorData(id) {
+export async function getDraftEditorData(id, companyId) {
   const inv = await pool.query(
     `SELECT id, number, status, direction, contact_id,
             to_char(issue_date, 'YYYY-MM-DD') AS issue_date,
             to_char(due_date, 'YYYY-MM-DD') AS due_date,
             notes, subtotal, tax_total, total, paid_amount, balance
-       FROM invoices WHERE id = $1`,
-    [id]
+       FROM invoices WHERE id = $1 AND company_id = $2`,
+    [id, companyId]
   );
   const i = inv.rows[0];
   if (!i) throw new AppError(404, 'Facture introuvable.', 'INVOICE_NOT_FOUND');
@@ -113,8 +128,10 @@ export async function getDraftEditorData(id) {
     [id]
   );
   const contacts = await pool.query(
-    `SELECT id, name, type FROM contacts WHERE is_archived = false OR id = $1 ORDER BY name`,
-    [i.contact_id]
+    `SELECT id, name, type FROM contacts
+       WHERE company_id = $1 AND (is_archived = false OR id = $2)
+       ORDER BY name`,
+    [companyId, i.contact_id]
   );
   const n = (v) => Number(v ?? 0);
 

@@ -38,6 +38,7 @@ export const PERMISSIONS = {
   'invoices.create': STAFF,
   'invoices.update': STAFF,
   'invoices.send': STAFF,
+  'invoices.void_request': STAFF,
   'invoices.void': ADMIN,
 
   // Payments & reminders
