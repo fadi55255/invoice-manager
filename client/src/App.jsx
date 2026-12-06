@@ -18,6 +18,7 @@ import { InvoicesList } from './pages/InvoicesList';
 import { api, ApiError } from './api/api';
 import { fetchInvoices } from './api/invoicesApi';
 import { INITIAL_CONTACTS, INITIAL_INVOICES } from './utils/mockData';
+import PaymentsPage from './pages/PaymentsPage';
 import TeamPage from './pages/TeamPage';
 import CompanySettings from './pages/CompanySettings';
 import UsersPage from './pages/UsersPage';
@@ -488,12 +489,7 @@ export default function App() {
             <Route path="/invoices" element={<InvoicesListRoute />} />
             <Route
               path="/payments"
-              element={
-                <PlaceholderPage
-                  title="Payments"
-                  subtitle="Record and monitor full or partial payments"
-                />
-              }
+              element={<PaymentsPage />}
             />
             <Route
               path="/users"
