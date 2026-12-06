@@ -37,13 +37,51 @@ export function ContactTypeBadge({ type }) {
 
 export function AvatarInitial({ name = '', size = 'sm' }) {
   const initial = name.trim().charAt(0).toUpperCase() || '?';
-  const sizeClass = size === 'sm' ? 'w-7 h-7 text-xs' : 'w-9 h-9 text-sm';
+  const sizeClass =
+    size === 'sm' ? 'w-7 h-7 text-xs' : size === 'lg' ? 'w-16 h-16 text-2xl' : 'w-9 h-9 text-sm';
 
   return (
     <span
       className={`${sizeClass} rounded-full bg-[#EFEBFF] text-[#6B5CE7] font-semibold inline-flex items-center justify-center shrink-0`}
     >
       {initial}
+    </span>
+  );
+}
+
+const ROLE_BADGE = {
+  admin: { label: 'Administrateur', style: 'bg-[#EDECFC] text-[#6050E6]' },
+  accountant: { label: 'Comptable', style: 'bg-[#E1F5F8] text-[#0E7490]' },
+  viewer: { label: 'Observateur', style: 'bg-[#F1F3F6] text-[#4B5563]' },
+};
+
+/** Role of a user (admin / accountant / viewer). */
+export function RoleBadge({ role }) {
+  const badge = ROLE_BADGE[role] || { label: role || '—', style: 'bg-[#F1F3F6] text-[#4B5563]' };
+  return (
+    <span
+      className={`inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap ${badge.style}`}
+    >
+      {badge.label}
+    </span>
+  );
+}
+
+const USER_STATUS_BADGE = {
+  active: { label: 'Actif', style: 'bg-[#E3F8EC] text-[#15803D]', dot: 'bg-[#3C9F91]' },
+  pending: { label: 'En attente', style: 'bg-[#FEF1EC] text-[#C2410C]', dot: 'bg-[#F28B65]' },
+  deactivated: { label: 'Désactivé', style: 'bg-[#F3F4F6] text-[#6B7280]', dot: 'bg-[#9CA3AF]' },
+};
+
+/** Account status, always with a readable label (not color only). */
+export function UserStatusBadge({ status }) {
+  const badge = USER_STATUS_BADGE[status] || USER_STATUS_BADGE.deactivated;
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap ${badge.style}`}
+    >
+      <span className={`w-1.5 h-1.5 rounded-full ${badge.dot}`} aria-hidden="true" />
+      {badge.label}
     </span>
   );
 }
