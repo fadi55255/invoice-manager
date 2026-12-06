@@ -13,6 +13,11 @@ function toIsoDate(val) {
   return String(val).slice(0, 10);
 }
 
+function toTimestampIso(val) {
+  if (val instanceof Date) return val.toISOString();
+  return val ? String(val) : null;
+}
+
 function mapInvoiceRow(row) {
   return {
     id: row.id,
@@ -484,34 +489,122 @@ export const invoicesRepository = {
       `SELECT
          i.id, i.number, i.contact_id, c.name AS contact_name, c.email AS contact_email,
          i.direction, i.issue_date, i.due_date, i.subtotal, i.tax_total, i.total,
-         i.paid_amount, i.balance, i.status, i.void_reason
+         i.paid_amount, i.balance, i.status, i.void_reason,
+         i.sent_at, i.void_status, i.void_requested_by, i.void_requested_at,
+         i.void_approved_by, i.void_approved_at, i.void_rejection_reason, i.voided_at,
+         i.created_by, i.updated_by, i.created_at, i.updated_at,
+         c.id AS contact_id_full, c.type AS contact_type, c.name AS contact_full_name,
+         c.email AS contact_full_email, c.phone AS contact_phone, c.nif AS contact_nif,
+         c.address AS contact_address, c.city AS contact_city, c.postal_code AS contact_postal_code,
+         co.id AS company_id_full, co.name AS company_name, co.identifier AS company_identifier,
+         co.address AS company_address, co.city AS company_city,
+         co.postal_code AS company_postal_code, co.country AS company_country,
+         co.phone AS company_phone, co.email AS company_email, co.tax_id AS company_tax_id,
+         co.logo_url AS company_logo_url,
+         vr.username AS void_requested_by_username, vr.email AS void_requested_by_email,
+         va.username AS void_approved_by_username, va.email AS void_approved_by_email,
+         cb.username AS created_by_username, cb.email AS created_by_email
        FROM invoices i
        JOIN contacts c ON c.id = i.contact_id
+       JOIN companies co ON co.id = i.company_id
+       LEFT JOIN users vr ON vr.id = i.void_requested_by
+       LEFT JOIN users va ON va.id = i.void_approved_by
+       LEFT JOIN users cb ON cb.id = i.created_by
        WHERE i.id = $1 AND i.company_id = $2`,
       [id, companyId]
     );
     // Not found OR belongs to another company: same answer, nothing leaks.
     if (!invRes.rows[0]) return null;
 
-    const [itemsRes, paymentsRes] = await Promise.all([
+    const [itemsRes, paymentsRes, activityRes] = await Promise.all([
       query(
-        `SELECT id, description, quantity, unit_price, tax_rate, line_total, line_tax
-         FROM invoice_items
-         WHERE invoice_id = $1
-         ORDER BY sort_order ASC`,
-        [id]
+        `SELECT ii.id, ii.description, ii.quantity, ii.unit_price, ii.tax_rate,
+                ii.line_total, ii.line_tax
+         FROM invoice_items ii
+         JOIN invoices i ON i.id = ii.invoice_id
+         WHERE ii.invoice_id = $1 AND i.company_id = $2
+         ORDER BY ii.sort_order ASC, ii.id ASC`,
+        [id, companyId]
       ),
       query(
         `SELECT id, amount, payment_date, method, reference, notes, created_at
          FROM payments
-         WHERE invoice_id = $1
+         WHERE invoice_id = $1 AND company_id = $2
          ORDER BY payment_date DESC, created_at DESC`,
-        [id]
+        [id, companyId]
+      ),
+      query(
+        `SELECT id, action, actor_id, actor_email, actor_role, metadata, created_at
+         FROM activity_logs
+         WHERE company_id = $1
+           AND entity_type = 'invoice'
+           AND entity_id = $2
+         ORDER BY created_at DESC`,
+        [companyId, id]
       ),
     ]);
 
+    const row = invRes.rows[0];
     return {
-      ...mapInvoiceRow(invRes.rows[0]),
+      ...mapInvoiceRow(row),
+      sentAt: toTimestampIso(row.sent_at),
+      voidStatus: row.void_status || 'none',
+      voidRequestedBy: row.void_requested_by,
+      voidRequestedAt: toTimestampIso(row.void_requested_at),
+      voidRequestedByUser: row.void_requested_by
+        ? {
+            id: row.void_requested_by,
+            username: row.void_requested_by_username,
+            email: row.void_requested_by_email,
+          }
+        : null,
+      voidApprovedBy: row.void_approved_by,
+      voidApprovedAt: toTimestampIso(row.void_approved_at),
+      voidApprovedByUser: row.void_approved_by
+        ? {
+            id: row.void_approved_by,
+            username: row.void_approved_by_username,
+            email: row.void_approved_by_email,
+          }
+        : null,
+      voidRejectionReason: row.void_rejection_reason,
+      voidedAt: toTimestampIso(row.voided_at),
+      createdBy: row.created_by,
+      createdAt: toTimestampIso(row.created_at) || row.issue_date,
+      updatedBy: row.updated_by,
+      updatedAt: toTimestampIso(row.updated_at),
+      createdByUser: row.created_by
+        ? {
+            id: row.created_by,
+            username: row.created_by_username,
+            email: row.created_by_email,
+          }
+        : null,
+      contact: {
+        id: row.contact_id_full,
+        type: row.contact_type,
+        name: row.contact_full_name,
+        email: row.contact_full_email,
+        phone: row.contact_phone,
+        nif: row.contact_nif,
+        address: row.contact_address,
+        city: row.contact_city,
+        postalCode: row.contact_postal_code,
+      },
+      company: {
+        id: row.company_id_full,
+        name: row.company_name,
+        identifier: row.company_identifier,
+        address: row.company_address,
+        city: row.company_city,
+        postalCode: row.company_postal_code,
+        country: row.company_country,
+        phone: row.company_phone,
+        email: row.company_email,
+        taxId: row.company_tax_id,
+        nif: row.company_tax_id,
+        logoUrl: row.company_logo_url,
+      },
       items: itemsRes.rows.map((r) => ({
         id: r.id,
         description: r.description,
@@ -528,6 +621,15 @@ export const invoicesRepository = {
         method: p.method,
         reference: p.reference,
         notes: p.notes,
+      })),
+      activity_logs: activityRes.rows.map((a) => ({
+        id: a.id,
+        action: a.action,
+        actorId: a.actor_id,
+        actorEmail: a.actor_email,
+        actorRole: a.actor_role,
+        metadata: a.metadata,
+        createdAt: a.created_at,
       })),
     };
   },
