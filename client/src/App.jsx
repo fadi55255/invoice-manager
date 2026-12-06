@@ -18,6 +18,8 @@ import { InvoicesList } from './pages/InvoicesList';
 import { api, ApiError } from './api/api';
 import { fetchInvoices } from './api/invoicesApi';
 import { INITIAL_CONTACTS, INITIAL_INVOICES } from './utils/mockData';
+import TeamPage from './pages/TeamPage';
+import CompanySettings from './pages/CompanySettings';
 
 const WorkspaceDataContext = createContext(null);
 
@@ -494,6 +496,8 @@ export default function App() {
                 />
               }
             />
+            <Route path="/business/team" element={<TeamPage />} />
+            <Route path="/settings" element={<CompanySettings />} />
           </Route>
 
           {/* Default Redirect */}

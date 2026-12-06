@@ -82,6 +82,53 @@ export const api = {
   async logout() {
     return request('/auth/logout', { method: 'POST' });
   },
+
+  // --- Company & membership (/api/business) ---
+  async getBusiness() {
+    const result = await request('/business/me');
+    return result.data;
+  },
+  async updateBusiness(values) {
+    const result = await request('/business/me', {
+      method: 'PATCH',
+      body: JSON.stringify(values),
+    });
+    return result.data;
+  },
+  async listMembers() {
+    const result = await request('/business/members');
+    return result.data;
+  },
+  async approveMembership(userId, role) {
+    const result = await request(`/business/requests/${userId}/approve`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    });
+    return result.data;
+  },
+  async rejectMembership(userId) {
+    const result = await request(`/business/requests/${userId}/reject`, {
+      method: 'PATCH',
+    });
+    return result.data;
+  },
+  async changeMemberRole(userId, role) {
+    const result = await request(`/business/members/${userId}/role`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    });
+    return result.data;
+  },
+  async removeMember(userId) {
+    const result = await request(`/business/members/${userId}`, {
+      method: 'DELETE',
+    });
+    return result.data;
+  },
+  async leaveBusiness() {
+    const result = await request('/business/leave', { method: 'POST' });
+    return result.data;
+  },
   async checkHealth() {
     try {
       const res = await request('/health');
