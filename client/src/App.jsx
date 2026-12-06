@@ -18,6 +18,10 @@ import { InvoicesList } from './pages/InvoicesList';
 import { api, ApiError } from './api/api';
 import { fetchInvoices } from './api/invoicesApi';
 import { INITIAL_CONTACTS, INITIAL_INVOICES } from './utils/mockData';
+import TeamPage from './pages/TeamPage';
+import CompanySettings from './pages/CompanySettings';
+import UsersPage from './pages/UsersPage';
+import ProfilePage from './pages/ProfilePage';
 
 const WorkspaceDataContext = createContext(null);
 
@@ -429,6 +433,12 @@ function ProtectedRoute({ children }) {
   return user ? children : <Navigate to="/login" replace />;
 }
 
+/** Sends users without the permission back to the dashboard (the API also refuses with 403). */
+function PermissionRoute({ action, children }) {
+  const { can } = useAuth();
+  return can(action) ? children : <Navigate to="/dashboard" replace />;
+}
+
 function PlaceholderPage({ title, subtitle }) {
   return (
     <div>
@@ -488,12 +498,14 @@ export default function App() {
             <Route
               path="/users"
               element={
-                <PlaceholderPage
-                  title="Users & Membership"
-                  subtitle="Approve membership requests, manage roles, and share your Business Identifier"
-                />
+                <PermissionRoute action="members.read">
+                  <UsersPage />
+                </PermissionRoute>
               }
             />
+            <Route path="/profile" element={<ProfilePage />} />
+            <Route path="/business/team" element={<TeamPage />} />
+            <Route path="/settings" element={<CompanySettings />} />
           </Route>
 
           {/* Default Redirect */}

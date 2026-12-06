@@ -99,3 +99,16 @@ export function exportInvoicesToCSV(invoices) {
   link.click();
   URL.revokeObjectURL(url);
 }
+
+/**
+ * Formats an ISO timestamp as "06/12/2026 à 14:32" (local time), or a fallback.
+ */
+export function formatDateTimeFR(isoDateTime, fallback = '—') {
+  if (!isoDateTime) return fallback;
+  const date = new Date(isoDateTime);
+  if (Number.isNaN(date.getTime())) return fallback;
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} à ${pad(
+    date.getHours()
+  )}:${pad(date.getMinutes())}`;
+}

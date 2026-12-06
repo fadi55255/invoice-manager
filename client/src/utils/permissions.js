@@ -18,6 +18,10 @@ export const PERMISSIONS = {
   'members.manage': ADMIN,
   'business.leave': ALL,
 
+  // Own profile (every user, only their own account)
+  'profile.read': ALL,
+  'profile.update': ALL,
+
   'contacts.read': ALL,
   'contacts.create': STAFF,
   'contacts.update': STAFF,

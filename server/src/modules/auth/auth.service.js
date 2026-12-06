@@ -146,9 +146,19 @@ export const authService = {
     if (row.membership_status === 'left') {
       throw new AppError(403, 'Votre adhésion à cette entreprise a pris fin.', 'MEMBERSHIP_LEFT');
     }
+    if (row.membership_status === 'deactivated') {
+      throw new AppError(
+        403,
+        'Votre compte a été désactivé. Contactez l’administrateur de votre entreprise.',
+        'ACCOUNT_DEACTIVATED'
+      );
+    }
     if (row.membership_status === 'pending') {
       return { status: 'pending', user: mapUser(row) };
     }
+
+    // Shown on the users screen (migration 008).
+    await query('UPDATE users SET last_login_at = NOW() WHERE id = $1', [row.id]);
 
     const companyResult = await query(
       `SELECT ${COMPANY_COLUMNS} FROM companies WHERE id = $1`,

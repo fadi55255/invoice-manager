@@ -125,7 +125,9 @@ export function AuthProvider({ children }) {
     <AuthContext.Provider
       value={{
         user,
+        setUser,
         company,
+        setCompany,
         token,
         loading,
         login,

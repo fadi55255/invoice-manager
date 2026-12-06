@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import { api } from '../api/api';
 import { useAuth } from '../context/AuthContext';
+import { Card, Field } from '../components/FormControls';
+import { inputClass } from '../utils/formStyles';
 
 const ACCEPTED_LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 const MAX_LOGO_FILE_BYTES = 2 * 1024 * 1024; // file picked by the user
@@ -92,49 +94,6 @@ function resizeLogo(file) {
     };
     reader.readAsDataURL(file);
   });
-}
-
-/* ------------------------------------------------------------------ */
-/*  Small shared-style pieces (design system: inputs, labels, cards)   */
-/* ------------------------------------------------------------------ */
-
-const inputClass = (hasError, readOnly) =>
-  `w-full h-[40px] px-3 border rounded-[8px] text-[14px] placeholder-[#9CA3AF] focus:outline-none focus:ring-2 transition-colors ${
-    hasError
-      ? 'border-[#E57373] focus:border-[#E57373] focus:ring-[#E57373]/15'
-      : 'border-[#E5E7EB] focus:border-[#897DF9] focus:ring-[#897DF9]/15'
-  } ${readOnly ? 'bg-[#F5F5F7] text-[#6B7280] cursor-default' : 'bg-white text-[#171717]'}`;
-
-function Field({ id, label, required, error, helper, className = '', children }) {
-  return (
-    <div className={className}>
-      <label htmlFor={id} className="block text-[13px] font-medium text-[#171717] mb-1.5">
-        {label}
-        {required && <span className="text-[#E57373]"> *</span>}
-      </label>
-      {children}
-      {error ? (
-        <p className="mt-1.5 flex items-center gap-1 text-[12px] text-[#E57373]" role="alert">
-          <AlertCircle size={12} className="shrink-0" />
-          <span>{error}</span>
-        </p>
-      ) : (
-        helper && <p className="mt-1.5 text-[12px] text-[#6B7280]">{helper}</p>
-      )}
-    </div>
-  );
-}
-
-function Card({ title, description, children }) {
-  return (
-    <section className="bg-white border border-[#E5E7EB] rounded-[12px] shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
-      <div className="px-6 pt-5 pb-4 border-b border-[#E5E7EB]">
-        <h2 className="text-[18px] font-semibold text-[#171717]">{title}</h2>
-        {description && <p className="mt-0.5 text-[13px] text-[#6B7280]">{description}</p>}
-      </div>
-      <div className="p-6">{children}</div>
-    </section>
-  );
 }
 
 /* ------------------------------------------------------------------ */

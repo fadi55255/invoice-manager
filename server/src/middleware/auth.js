@@ -35,6 +35,12 @@ export async function authenticate(req, _res, next) {
           return next(new AppError(401, 'Compte introuvable.', 'USER_NOT_FOUND'));
         }
         const dbUser = result.rows[0];
+        // A deactivated account is logged out immediately, even with a valid token.
+        if (dbUser.membership_status === 'deactivated') {
+          return next(
+            new AppError(401, 'Votre compte a été désactivé.', 'ACCOUNT_DEACTIVATED')
+          );
+        }
         req.user = {
           id: dbUser.id,
           email: dbUser.email,
