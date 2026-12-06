@@ -87,6 +87,81 @@ export function createInvoice(payload) {
   });
 }
 
+export function getInvoiceById(id) {
+  return invoiceRequest(`/invoices/${id}`);
+}
+
+export function sendInvoice(id) {
+  return invoiceRequest(`/invoices/${id}/send`, { method: 'POST' });
+}
+
+export function requestInvoiceVoid(id, reason) {
+  return invoiceRequest(`/invoices/${id}/void-request`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  });
+}
+
+export function approveInvoiceVoid(id, reason) {
+  return invoiceRequest(`/invoices/${id}/void-approve`, {
+    method: 'POST',
+    body: JSON.stringify(reason ? { reason } : {}),
+  });
+}
+
+export function rejectInvoiceVoid(id, rejectionReason) {
+  return invoiceRequest(`/invoices/${id}/void-reject`, {
+    method: 'POST',
+    body: JSON.stringify(rejectionReason ? { rejection_reason: rejectionReason } : {}),
+  });
+}
+
+export function updateDraftInvoice(id, payload) {
+  return invoiceRequest(`/invoices/${id}/draft`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+function getApiBase() {
+  const configured = import.meta.env.VITE_API_URL?.replace(/\/$/, '');
+  return configured
+    ? `${configured}${configured.endsWith('/api') ? '' : '/api'}`
+    : '/api';
+}
+
+function authHeaders(extra = {}) {
+  const token =
+    localStorage.getItem('invoice_manager_token') ||
+    localStorage.getItem('token');
+  return {
+    'x-dev-role': import.meta.env.VITE_DEV_ROLE || 'admin',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...extra,
+  };
+}
+
+export async function deleteDraftInvoice(id) {
+  const response = await fetch(`${getApiBase()}/invoices/${id}/draft`, {
+    method: 'DELETE',
+    headers: authHeaders(),
+  });
+  if (!response.ok) {
+    throw new ApiError(response.status, 'Impossible de supprimer la facture brouillon.');
+  }
+  return true;
+}
+
+export async function downloadInvoicePdf(id) {
+  const response = await fetch(`${getApiBase()}/invoices/${id}/pdf`, {
+    headers: authHeaders(),
+  });
+  if (!response.ok) {
+    throw new ApiError(response.status, 'Impossible de télécharger le PDF.');
+  }
+  return response.blob();
+}
+
 /**
  * Fetches filtered & paginated invoices from GET /api/invoices.
  * Returns { data, pagination, summary }.
