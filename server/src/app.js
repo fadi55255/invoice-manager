@@ -4,6 +4,7 @@ import { contactsRouter } from './modules/contacts/contacts.routes.js';
 import { invoicesRouter } from './modules/invoices/invoices.routes.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { authRouter } from './modules/auth/auth.routes.js';
+import { paymentsRouter } from './modules/payments/payments.routes.js';
 
 const app = express();
 
@@ -24,6 +25,7 @@ app.get('/api/health', (req, res) => {
 app.use('/api/contacts', contactsRouter);
 app.use('/api/invoices', invoicesRouter);
 app.use('/api/auth', authRouter);
+app.use('/api/payments', paymentsRouter);
 
 // 3. Error handlers (always after all routes)
 app.use(notFoundHandler);
