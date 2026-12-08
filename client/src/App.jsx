@@ -23,7 +23,6 @@ import TeamPage from './pages/TeamPage';
 import CompanySettings from './pages/CompanySettings';
 import UsersPage from './pages/UsersPage';
 import ProfilePage from './pages/ProfilePage';
-import InvoiceDetailsPage from './pages/InvoiceDetailsPage';
 
 const WorkspaceDataContext = createContext(null);
 
@@ -329,6 +328,7 @@ const DEFAULT_INVOICE_FILTERS = {
 };
 
 function InvoicesListRoute() {
+  const { can } = useAuth();
   const [filters, setFilters] = useState(DEFAULT_INVOICE_FILTERS);
   const [invoices, setInvoices] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, limit: 8, total: 0, totalPages: 1 });
@@ -415,6 +415,8 @@ function InvoicesListRoute() {
         <InvoicesList
           invoices={invoices}
           contacts={contacts}
+          readOnly={!can('invoices.create')}
+          canSend={can('invoices.send')}
           serverFiltering
           filters={filters}
           onFiltersChange={handleFiltersChange}
@@ -423,6 +425,7 @@ function InvoicesListRoute() {
           isFetching={isFetching}
           onInvoiceCreated={reloadInvoices}
           onInvoiceReplaced={reloadInvoices}
+          onInvoiceSent={reloadInvoices}
         />
       )}
     </>
@@ -488,7 +491,6 @@ export default function App() {
             <Route path="/contacts/new" element={<ContactFormRoute />} />
             <Route path="/contacts/:id/edit" element={<ContactFormRoute />} />
             <Route path="/invoices" element={<InvoicesListRoute />} />
-            <Route path="/invoices/:id" element={<InvoiceDetailsPage />} />
             <Route
               path="/payments"
               element={<PaymentsPage />}
