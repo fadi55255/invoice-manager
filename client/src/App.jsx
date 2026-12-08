@@ -23,6 +23,7 @@ import TeamPage from './pages/TeamPage';
 import CompanySettings from './pages/CompanySettings';
 import UsersPage from './pages/UsersPage';
 import ProfilePage from './pages/ProfilePage';
+import InvoiceDetailsPage from './pages/InvoiceDetailsPage';
 
 const WorkspaceDataContext = createContext(null);
 
@@ -487,6 +488,7 @@ export default function App() {
             <Route path="/contacts/new" element={<ContactFormRoute />} />
             <Route path="/contacts/:id/edit" element={<ContactFormRoute />} />
             <Route path="/invoices" element={<InvoicesListRoute />} />
+            <Route path="/invoices/:id" element={<InvoiceDetailsPage />} />
             <Route
               path="/payments"
               element={<PaymentsPage />}

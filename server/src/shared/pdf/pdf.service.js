@@ -8,14 +8,14 @@ import { buildInvoicePdf } from './invoice.template.js';
 // Adjust to the exact values stored in invoices.direction.
 const PURCHASE_DIRECTIONS = ['purchase', 'payable', 'achat', 'supplier'];
 
-export async function generateInvoicePdf(id) {
+export async function generateInvoicePdf(id, companyId) {
   const inv = await pool.query(
     `SELECT i.*, c.name AS contact_name, c.email AS contact_email, c.phone AS contact_phone,
             c.nif AS contact_nif, c.address AS contact_address, c.city AS contact_city,
             c.postal_code AS contact_postal_code
        FROM invoices i JOIN contacts c ON c.id = i.contact_id
-      WHERE i.id = $1`,
-    [id]
+      WHERE i.id = $1 AND i.company_id = $2`,
+    [id, companyId]
   );
   const invoice = inv.rows[0];
   if (!invoice) throw new AppError(404, 'Facture introuvable.', 'INVOICE_NOT_FOUND');

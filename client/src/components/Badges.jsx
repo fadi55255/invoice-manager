@@ -20,6 +20,22 @@ export function InvoiceStatusBadge({ status }) {
   );
 }
 
+export function VoidStatusBadge({ status }) {
+  if (status !== 'pending' && status !== 'rejected') return null;
+  const isPending = status === 'pending';
+  return (
+    <span
+      className={`inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap ${
+        isPending
+          ? 'bg-[#FFF4E5] text-[#B45309]'
+          : 'bg-[#FDECEC] text-[#DC2626]'
+      }`}
+    >
+      {isPending ? 'Demande d’annulation en attente' : 'Annulation rejetée'}
+    </span>
+  );
+}
+
 export function ContactTypeBadge({ type }) {
   const styles =
     type === 'client'

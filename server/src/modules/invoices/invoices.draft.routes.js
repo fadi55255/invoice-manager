@@ -2,23 +2,21 @@
 //   import { invoiceDraftRouter } from './invoices.draft.routes.js';
 //   invoicesRouter.use('/', invoiceDraftRouter);
 import { Router } from 'express';
-import { requireRole } from '../../middleware/auth.js';
+import { requirePermission } from '../../middleware/auth.js';
 import { draftIdParamSchema, updateDraftSchema } from './invoices.draft.schema.js';
 import { updateDraft, deleteDraft, getDraftEditorData } from './invoices.draft.service.js';
 import { generateInvoicePdf } from '../../shared/pdf/pdf.service.js';
 
 export const invoiceDraftRouter = Router();
-const everyone = requireRole('admin', 'accountant', 'viewer');
-const writers = requireRole('admin', 'accountant');
 
-invoiceDraftRouter.get('/:id/editor', everyone, async (req, res, next) => {
+invoiceDraftRouter.get('/:id/editor', requirePermission('invoices.read'), async (req, res, next) => {
   try {
     const { id } = draftIdParamSchema.parse(req.params);
-    res.json({ data: await getDraftEditorData(id) });
+    res.json({ data: await getDraftEditorData(id, req.user.company_id) });
   } catch (err) { next(err); }
 });
 
-invoiceDraftRouter.put('/:id/draft', writers, async (req, res, next) => {
+invoiceDraftRouter.put('/:id/draft', requirePermission('invoices.update'), async (req, res, next) => {
   try {
     const { id } = draftIdParamSchema.parse(req.params);
     const body = updateDraftSchema.parse(req.body);
@@ -26,7 +24,7 @@ invoiceDraftRouter.put('/:id/draft', writers, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-invoiceDraftRouter.delete('/:id/draft', writers, async (req, res, next) => {
+invoiceDraftRouter.delete('/:id/draft', requirePermission('invoices.update'), async (req, res, next) => {
   try {
     const { id } = draftIdParamSchema.parse(req.params);
     await deleteDraft(id, req.user);
@@ -34,10 +32,10 @@ invoiceDraftRouter.delete('/:id/draft', writers, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-invoiceDraftRouter.get('/:id/pdf', everyone, async (req, res, next) => {
+invoiceDraftRouter.get('/:id/pdf', requirePermission('invoices.read'), async (req, res, next) => {
   try {
     const { id } = draftIdParamSchema.parse(req.params);
-    const { buffer, filename } = await generateInvoicePdf(id);
+    const { buffer, filename } = await generateInvoicePdf(id, req.user.company_id);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename="${filename}"`);
     res.send(buffer);

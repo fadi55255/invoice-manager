@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   Archive,
@@ -28,7 +29,8 @@ import {
   INVOICE_STATUS_LABELS,
 } from '../utils/formatters';
 import { AvatarInitial, InvoiceStatusBadge } from '../components/Badges';
-import { createInvoice, describeApiError } from '../api/invoicesApi';
+import { createInvoice, describeApiError, downloadInvoicePdf, sendInvoice } from '../api/invoicesApi';
+import { useAuth } from '../context/AuthContext';
 
 const PAGE_SIZE = 8;
 const VAT_RATES = [0, 9, 19];
@@ -37,7 +39,6 @@ const DEFAULT_DUE_DAYS = 30;
 const TOAST_DURATION_MS = 3500;
 const HIDE_SCROLLBAR =
   '[scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden';
-const INVOICES_STORAGE_KEY = 'invoice-manager:local-invoices';
 
 const DIRECTION_LABELS = {
   all: 'Toutes',
@@ -213,16 +214,6 @@ function invoiceToFormLines(invoice) {
   ];
 }
 
-function loadStore() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(INVOICES_STORAGE_KEY));
-    return {
-      patches: raw?.patches && typeof raw.patches === 'object' ? raw.patches : {},
-    };
-  } catch {
-    return { patches: {} };
-  }
-}
 
 /* ------------------------------------------------------------------ */
 /*  Small UI pieces                                                    */
@@ -769,9 +760,10 @@ export function InvoicesList({
   onInvoiceArchived,
   onInvoiceSent,
 }) {
+  const navigate = useNavigate();
+  const { can } = useAuth();
   const [view, setView] = useState('list');
   const [editingInvoice, setEditingInvoice] = useState(null);
-  const [patches, setPatches] = useState(() => loadStore().patches);
   const [toast, setToast] = useState('');
 
   // Local filter state (used directly when not server-controlled, and for immediate input feedback)
@@ -848,10 +840,8 @@ export function InvoicesList({
   };
 
   const allInvoices = useMemo(() => {
-    return invoices.map((inv) =>
-      patches[inv.id] ? { ...inv, ...patches[inv.id] } : inv
-    );
-  }, [invoices, patches]);
+    return invoices;
+  }, [invoices]);
 
   const activeInvoices = useMemo(
     () => allInvoices.filter((i) => !isArchived(i)),
@@ -876,14 +866,6 @@ export function InvoicesList({
     });
     return [...map.values()];
   }, [contacts, invoices]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(INVOICES_STORAGE_KEY, JSON.stringify({ patches }));
-    } catch {
-      /* storage unavailable */
-    }
-  }, [patches]);
 
   useEffect(() => {
     if (!toast) return undefined;
@@ -1068,32 +1050,57 @@ export function InvoicesList({
     return chips;
   }, [directionFilter, statusFilter, dateFrom, dateTo, dateField, periodFilter, searchInput]);
 
-  const patchInvoice = (id, patch) =>
-    setPatches((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));
-
   const handleOpenCreate = () => {
-    if (readOnly) return;
+    if (readOnly || !can('invoices.create')) return;
     setEditingInvoice(null);
     setView('form');
   };
 
-  const canEditOrSend = (invoice) =>
-    !readOnly && invoice.status === 'draft' && !isArchived(invoice);
+  const canEditDraft = (invoice) =>
+    !readOnly &&
+    can('invoices.update') &&
+    invoice.status === 'draft' &&
+    invoice.voidStatus !== 'pending' &&
+    !isArchived(invoice);
+
+  const canSendDraft = (invoice) =>
+    !readOnly &&
+    can('invoices.send') &&
+    invoice.status === 'draft' &&
+    invoice.voidStatus !== 'pending' &&
+    !isArchived(invoice);
 
   const handleOpenEdit = (invoice) => {
-    if (!canEditOrSend(invoice)) return;
+    if (!canEditDraft(invoice)) return;
     setPreviewInvoice(null);
     setEditingInvoice(invoice);
     setView('form');
   };
 
-  const handleSendInvoice = (invoice) => {
-    if (!canEditOrSend(invoice)) return;
-    const changes = { status: 'sent', sentAt: toISODate(new Date()) };
-    patchInvoice(invoice.id, changes);
-    onInvoiceSent?.({ ...invoice, ...changes });
-    setPreviewInvoice(null);
-    setToast(`Facture ${invoice.number} envoyée.`);
+  const handleSendInvoice = async (invoice) => {
+    if (!canSendDraft(invoice)) return;
+    try {
+      const sentInvoice = await sendInvoice(invoice.id);
+      onInvoiceSent?.(sentInvoice);
+      setPreviewInvoice(null);
+      setToast(`Facture ${invoice.number} envoyée.`);
+    } catch (error) {
+      setToast(describeApiError(error));
+    }
+  };
+
+  const handleDownloadPdf = async (invoice) => {
+    try {
+      const blob = await downloadInvoicePdf(invoice.id);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${invoice.number}.pdf`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      setToast(describeApiError(error));
+    }
   };
 
   const handleCloseForm = () => {
@@ -1103,14 +1110,9 @@ export function InvoicesList({
 
   const handleSaveInvoice = (newInvoice, replacedInvoice) => {
     if (replacedInvoice) {
-      patchInvoice(replacedInvoice.id, {
-        archived: true,
-        voidReason: `Remplacée par ${newInvoice.number}`,
-        replacedBy: newInvoice.number,
-      });
       onInvoiceReplaced?.(replacedInvoice, newInvoice);
       setToast(
-        `Facture ${newInvoice.number} enregistrée. L'ancienne ${replacedInvoice.number} est archivée.`
+        `Facture ${newInvoice.number} enregistrée.`
       );
     } else {
       onInvoiceCreated?.(newInvoice);
@@ -1123,26 +1125,11 @@ export function InvoicesList({
   };
 
   const handleAskArchive = (invoice) => {
-    if (readOnly) return;
-    setConfirmAction({ invoice, archive: !isArchived(invoice) });
+    if (readOnly || invoice.status === 'void') return;
+    setToast('Utilisez le workflow d’annulation pour cette facture.');
   };
 
   const handleConfirmArchive = () => {
-    if (!confirmAction) return;
-    const { invoice, archive } = confirmAction;
-
-    if (archive) {
-      patchInvoice(invoice.id, { archived: true });
-      setToast(`Facture ${invoice.number} archivée.`);
-    } else {
-      patchInvoice(invoice.id, {
-        archived: false,
-        status: invoice.status === 'void' ? 'draft' : invoice.status,
-      });
-      setToast(`Facture ${invoice.number} restaurée.`);
-    }
-
-    onInvoiceArchived?.(invoice, archive);
     setConfirmAction(null);
   };
 
@@ -1192,7 +1179,7 @@ export function InvoicesList({
             <span>Exporter CSV</span>
           </button>
 
-          {!readOnly && (
+          {!readOnly && can('invoices.create') && (
             <button
               type="button"
               onClick={handleOpenCreate}
@@ -1526,7 +1513,8 @@ export function InvoicesList({
                   return (
                     <tr
                       key={invoice.id}
-                      className="hover:bg-[#FAF9FF]/70 transition-colors"
+                      onClick={() => navigate(`/invoices/${invoice.id}`)}
+                      className="hover:bg-[#FAF9FF]/70 transition-colors cursor-pointer"
                     >
                       <td className="py-4 px-5 whitespace-nowrap">
                         <p className="font-semibold text-[#1A1D26]">
@@ -1571,6 +1559,11 @@ export function InvoicesList({
                       <td className="py-4 px-5">
                         <div className="flex items-center gap-1.5">
                           <InvoiceStatusBadge status={invoice.status} />
+                          {invoice.voidStatus === 'pending' || invoice.void_status === 'pending' ? (
+                            <span className="inline-flex items-center rounded-full bg-[#FFF4E5] px-2 py-0.5 text-[11px] font-medium text-[#B45309]">
+                              Annulation en attente
+                            </span>
+                          ) : null}
                           {Boolean(invoice.archived) && invoice.status !== 'void' && (
                             <ArchivedBadge />
                           )}
@@ -1580,7 +1573,10 @@ export function InvoicesList({
                         <div className="flex items-center justify-end gap-2 text-[#8C93A4]">
                           <button
                             type="button"
-                            onClick={() => setPreviewInvoice(invoice)}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              navigate(`/invoices/${invoice.id}`);
+                            }}
                             title="Voir la facture"
                             aria-label="Voir la facture"
                             className="p-1.5 rounded-lg hover:bg-[#F3F4F8] hover:text-[#1A1D26] transition-colors"
@@ -1589,27 +1585,15 @@ export function InvoicesList({
                           </button>
                           <button
                             type="button"
-                            onClick={() => setPreviewInvoice(invoice)}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              handleDownloadPdf(invoice);
+                            }}
                             title="Télécharger PDF"
                             className="p-1.5 rounded-lg hover:bg-[#F3F4F8] hover:text-[#6B5CE7] transition-colors"
                           >
                             <FileText className="w-4 h-4" />
                           </button>
-                          {!readOnly && (
-                            <button
-                              type="button"
-                              onClick={() => handleAskArchive(invoice)}
-                              title={isArchived(invoice) ? 'Restaurer la facture' : 'Archiver la facture'}
-                              aria-label={isArchived(invoice) ? 'Restaurer la facture' : 'Archiver la facture'}
-                              className="p-1.5 rounded-lg hover:bg-[#F3F4F8] hover:text-[#6B5CE7] transition-colors"
-                            >
-                              {isArchived(invoice) ? (
-                                <ArchiveRestore className="w-4 h-4" />
-                              ) : (
-                                <Archive className="w-4 h-4" />
-                              )}
-                            </button>
-                          )}
                         </div>
                       </td>
                     </tr>
@@ -1741,6 +1725,11 @@ export function InvoicesList({
 
             <div className="mb-4 flex items-center gap-2">
               <InvoiceStatusBadge status={previewInvoice.status} />
+              {previewInvoice.voidStatus === 'pending' || previewInvoice.void_status === 'pending' ? (
+                <span className="inline-flex items-center rounded-full bg-[#FFF4E5] px-2 py-0.5 text-[11px] font-medium text-[#B45309]">
+                  Annulation en attente
+                </span>
+              ) : null}
               {Boolean(previewInvoice.archived) && previewInvoice.status !== 'void' && (
                 <ArchivedBadge />
               )}
@@ -1854,7 +1843,7 @@ export function InvoicesList({
                 Fermer
               </button>
 
-              {canEditOrSend(previewInvoice) && (
+              {canEditDraft(previewInvoice) && (
                 <>
                   <button
                     type="button"
@@ -1864,6 +1853,10 @@ export function InvoicesList({
                     <Pencil className="w-4 h-4" />
                     <span>Modifier</span>
                   </button>
+                </>
+              )}
+              {canSendDraft(previewInvoice) && (
+                <>
                   <button
                     type="button"
                     onClick={() => handleSendInvoice(previewInvoice)}

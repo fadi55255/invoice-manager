@@ -52,6 +52,68 @@ export const invoicesService = {
     return invoice;
   },
 
+  async sendInvoice(companyId, id, user) {
+    const result = await invoicesRepository.sendInvoice(companyId, id, user.id);
+    if (result.kind === 'not_found') {
+      throw new AppError(404, 'Facture introuvable.', 'INVOICE_NOT_FOUND');
+    }
+    if (result.kind === 'status') {
+      throw new AppError(400, 'Seule une facture brouillon peut être envoyée.', 'INVALID_STATUS_TRANSITION');
+    }
+    if (result.kind === 'void') {
+      throw new AppError(400, 'Impossible d’envoyer une facture annulée.', 'INVOICE_VOID');
+    }
+    if (result.kind === 'pending') {
+      throw new AppError(409, 'Cette facture fait l’objet d’une demande d’annulation en attente.', 'VOID_REQUEST_PENDING');
+    }
+
+    await logActivity({
+      entityType: 'invoice',
+      entityId: id,
+      action: 'sent',
+      actor: user,
+      metadata: { number: result.invoice.number, status: result.invoice.status },
+    });
+
+    return invoicesRepository.findByIdWithDetails(companyId, id);
+  },
+
+  async requestVoid(companyId, id, user, reason) {
+    await invoicesRepository.requestVoid(companyId, id, user.id, reason);
+    await logActivity({
+      entityType: 'invoice',
+      entityId: id,
+      action: 'void_requested',
+      actor: user,
+      metadata: { reason },
+    });
+    return invoicesRepository.findByIdWithDetails(companyId, id);
+  },
+
+  async approveVoid(companyId, id, user, reason) {
+    await invoicesRepository.approveVoid(companyId, id, user.id, reason);
+    await logActivity({
+      entityType: 'invoice',
+      entityId: id,
+      action: 'voided',
+      actor: user,
+      metadata: { reason: reason || null },
+    });
+    return invoicesRepository.findByIdWithDetails(companyId, id);
+  },
+
+  async rejectVoid(companyId, id, user, rejectionReason) {
+    await invoicesRepository.rejectVoid(companyId, id, user.id, rejectionReason);
+    await logActivity({
+      entityType: 'invoice',
+      entityId: id,
+      action: 'void_rejected',
+      actor: user,
+      metadata: { rejectionReason: rejectionReason?.trim() || null },
+    });
+    return invoicesRepository.findByIdWithDetails(companyId, id);
+  },
+
   getStatusesMetadata() {
     return Object.values(INVOICE_STATUS_METADATA);
   },

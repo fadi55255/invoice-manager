@@ -1,3 +1,5 @@
+import { AppError } from './errors.js';
+
 export const INVOICE_STATUSES = [
   'draft',
   'sent',
@@ -63,3 +65,23 @@ export const INVOICE_STATUS_METADATA = {
     allowsPayment: false,
   },
 };
+
+export const ALLOWED_TRANSITIONS = {
+  draft: ['sent', 'void'],
+  sent: ['partially_paid', 'paid', 'overdue', 'void'],
+  partially_paid: ['paid', 'overdue', 'void'],
+  overdue: ['partially_paid', 'paid', 'void'],
+  paid: [],
+  void: [],
+};
+
+export function assertCanTransition(currentStatus, nextStatus) {
+  if (!ALLOWED_TRANSITIONS[currentStatus]?.includes(nextStatus)) {
+    throw new AppError(
+      400,
+      'Transition de statut de facture invalide.',
+      'INVALID_STATUS_TRANSITION',
+      { currentStatus, nextStatus }
+    );
+  }
+}

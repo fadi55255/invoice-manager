@@ -7,7 +7,9 @@ export const paymentsRepository = {
     try {
       await client.query('BEGIN');
       const invoiceResult = await client.query(
-        `SELECT id, number, total, status, company_id
+        `SELECT id, number, total, status, company_id,
+                due_date < CURRENT_DATE AS is_overdue,
+                void_status
          FROM invoices
          WHERE id = $1 AND company_id = $2
          FOR UPDATE`,
@@ -19,6 +21,10 @@ export const paymentsRepository = {
       }
 
       const invoice = invoiceResult.rows[0];
+      if (invoice.void_status === 'pending') {
+        await client.query('ROLLBACK');
+        return { kind: 'pending' };
+      }
       if (['draft', 'paid', 'void'].includes(invoice.status)) {
         await client.query('ROLLBACK');
         return { kind: 'status', status: invoice.status };
@@ -49,7 +55,12 @@ export const paymentsRepository = {
       const allPayments = [...existing, amount];
       const paid = calculatePaid(allPayments);
       const balance = calculateBalance(Number(invoice.total), allPayments);
-      const nextStatus = toCents(balance) === 0n ? 'paid' : 'partially_paid';
+      const nextStatus =
+        toCents(balance) === 0n
+          ? 'paid'
+          : invoice.is_overdue
+            ? 'overdue'
+            : 'partially_paid';
       await client.query(
         `UPDATE invoices SET paid_amount = $1, status = $2, updated_by = $3, updated_at = NOW()
          WHERE id = $4 AND company_id = $5`,
