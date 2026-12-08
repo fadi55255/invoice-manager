@@ -1,7 +1,6 @@
 import { pool, query } from '../../config/pool.js';
 import { nextInvoiceNumber } from './invoice.numbering.js';
-import { INVOICE_STATUS_METADATA } from '../../shared/invoiceStatuses.js';
-import { assertCanTransition } from '../../shared/invoiceStatuses.js';
+import { INVOICE_STATUS_METADATA, assertCanTransition } from '../../shared/invoiceStatuses.js';
 import { AppError } from '../../shared/errors.js';
 
 function toIsoDate(val) {
@@ -77,10 +76,11 @@ export function buildInvoiceFilterWhereClause(filters) {
   }
 
   if (filters.q) {
-    params.push(`%${filters.q}%`);
+    const escaped = filters.q.replace(/[\\%_]/g, '\\$&');
+    params.push(`%${escaped}%`);
     const p = `$${params.length}`;
     conditions.push(
-      `(i.number ILIKE ${p} OR c.name ILIKE ${p} OR c.email ILIKE ${p})`
+      `(i.number ILIKE ${p} ESCAPE '\\' OR c.name ILIKE ${p} ESCAPE '\\')`
     );
   }
 
@@ -277,16 +277,19 @@ export const invoicesRepository = {
     }
   },
 
-  async sendInvoice(companyId, id, userId) {
+  async sendInvoice(companyId, id, userId, deliver) {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
       const result = await client.query(
-        `SELECT id, number, status, void_status,
-                due_date < CURRENT_DATE AS is_overdue, balance > 0 AS has_balance
-         FROM invoices
-         WHERE id = $1 AND company_id = $2
-         FOR UPDATE`,
+        `SELECT i.id, i.number, i.direction, i.status, i.void_status,
+                i.issue_date, i.due_date, i.total,
+                i.due_date < CURRENT_DATE AS is_overdue, i.balance > 0 AS has_balance,
+                c.name AS contact_name, c.email AS contact_email
+         FROM invoices i
+         JOIN contacts c ON c.id = i.contact_id
+         WHERE i.id = $1 AND i.company_id = $2
+         FOR UPDATE OF i`,
         [id, companyId]
       );
       if (result.rowCount === 0) {
@@ -295,6 +298,10 @@ export const invoicesRepository = {
       }
 
       const invoice = result.rows[0];
+      if (invoice.direction !== 'vente') {
+        await client.query('ROLLBACK');
+        return { kind: 'not_sales' };
+      }
       if (invoice.status === 'void') {
         await client.query('ROLLBACK');
         return { kind: 'void' };
@@ -308,19 +315,41 @@ export const invoicesRepository = {
         return { kind: 'status', status: invoice.status };
       }
 
+      const email = String(invoice.contact_email || '').trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        await client.query('ROLLBACK');
+        return { kind: 'invalid_email' };
+      }
+
       const nextStatus = invoice.is_overdue && invoice.has_balance ? 'overdue' : 'sent';
       assertCanTransition(invoice.status, nextStatus);
+
+      if (deliver) {
+        await deliver({
+          number: invoice.number,
+          customerName: invoice.contact_name,
+          customerEmail: email,
+          issueDate: toIsoDate(invoice.issue_date),
+          dueDate: toIsoDate(invoice.due_date),
+          total: Number(invoice.total),
+        });
+      }
 
       const updateResult = await client.query(
         `UPDATE invoices
          SET status = $1, sent_at = NOW(), updated_by = $2, updated_at = NOW()
-         WHERE id = $3 AND company_id = $4
+         WHERE id = $3 AND company_id = $4 AND status = 'draft'
          RETURNING id, number, status, sent_at`,
         [nextStatus, userId, id, companyId]
       );
 
       await client.query('COMMIT');
-      return { kind: 'sent', invoice: updateResult.rows[0] };
+      return {
+        kind: 'sent',
+        invoice: updateResult.rows[0],
+        to: email,
+        total: Number(invoice.total),
+      };
     } catch (error) {
       await client.query('ROLLBACK');
       throw error;
