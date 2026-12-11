@@ -24,6 +24,7 @@ import CompanySettings from './pages/CompanySettings';
 import UsersPage from './pages/UsersPage';
 import ProfilePage from './pages/ProfilePage';
 import InvoiceDetailsPage from './pages/InvoiceDetailsPage';
+import DashboardPage from './pages/DashboardPage';
 
 const WorkspaceDataContext = createContext(null);
 
@@ -445,20 +446,6 @@ function PermissionRoute({ action, children }) {
   return can(action) ? children : <Navigate to="/dashboard" replace />;
 }
 
-function PlaceholderPage({ title, subtitle }) {
-  return (
-    <div>
-      <h1 className="text-[24px] font-semibold text-[#171717]">{title}</h1>
-      <p className="text-[14px] text-[#6B7280] mt-1">{subtitle}</p>
-      <div className="mt-6 bg-white border border-[#E5E7EB] rounded-[12px] p-6 shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
-        <p className="text-[14px] text-[#6B7280]">
-          {title} module content will be rendered here.
-        </p>
-      </div>
-    </div>
-  );
-}
-
 export default function App() {
   return (
     <AuthProvider>
@@ -479,15 +466,8 @@ export default function App() {
               </ProtectedRoute>
             }
           >
-            <Route
-              path="/dashboard"
-              element={
-                <PlaceholderPage
-                  title="Dashboard"
-                  subtitle="Overview of receivables, payables, and overdue invoices"
-                />
-              }
-            />
+            {/* Every role has reports.read; the API answers 403 otherwise. */}
+            <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/contacts" element={<ContactsListRoute />} />
             <Route path="/contacts/new" element={<ContactFormRoute />} />
             <Route path="/contacts/:id/edit" element={<ContactFormRoute />} />
