@@ -8,6 +8,7 @@ import { paymentsRouter } from './modules/payments/payments.routes.js';
 import { businessesRouter } from './modules/businesses/businesses.routes.js';
 import { usersRouter } from './modules/users/users.routes.js';
 import { profileRouter } from './modules/profile/profile.routes.js';
+import { dashboardRouter } from './modules/dashboard/dashboard.routes.js';
 
 const app = express();
 
@@ -32,6 +33,7 @@ app.use('/api/payments', paymentsRouter);
 app.use('/api/business', businessesRouter);
 app.use('/api/users', usersRouter);
 app.use('/api/profile', profileRouter);
+app.use('/api/dashboard', dashboardRouter);
 
 // 3. Error handlers (always after all routes)
 app.use(notFoundHandler);
