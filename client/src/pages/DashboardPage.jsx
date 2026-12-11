@@ -4,7 +4,7 @@
  */
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { RefreshCw } from 'lucide-react';
+import { AlertTriangle, ArrowDownLeft, ArrowUpRight, CheckCircle2, RefreshCw } from 'lucide-react';
 import { ApiError, getDashboard } from '../api/dashboardApi';
 import { Notice } from '../components/FormControls';
 import { formatDateTimeFR, formatDZD, INVOICE_STATUS_LABELS } from '../utils/formatters';
@@ -39,6 +39,70 @@ function CountChip({ children }) {
     <span className="shrink-0 rounded-[6px] bg-[#F5F5F7] px-2 py-0.5 text-[12px] font-semibold text-[#6B7280]">
       {children}
     </span>
+  );
+}
+
+/** "2026-12" → "décembre 2026" */
+function formatMonthFR(month) {
+  const [year, monthIndex] = String(month || '').split('-').map(Number);
+  if (!year || !monthIndex) return '';
+  return new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' }).format(
+    new Date(year, monthIndex - 1, 1)
+  );
+}
+
+const METRIC_TONES = {
+  purple: { icon: 'bg-[#EDECFC] text-[#897DF9]', amount: 'text-[#171717]' },
+  orange: { icon: 'bg-[#FDEEE8] text-[#F28B65]', amount: 'text-[#171717]' },
+  red: { icon: 'bg-[#FBEAEA] text-[#E57373]', amount: 'text-[#E57373]' },
+  green: { icon: 'bg-[#E6F3F1] text-[#3C9F91]', amount: 'text-[#3C9F91]' },
+};
+
+/** One financial metric: label, icon, amount and a short explanation. */
+function MetricCard({ label, icon: Icon, tone, amount, children }) {
+  const colors = METRIC_TONES[tone];
+  return (
+    <section className={CARD} aria-label={label}>
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="text-[13px] font-medium text-[#6B7280]">{label}</h3>
+        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] ${colors.icon}`}>
+          <Icon size={18} aria-hidden="true" />
+        </span>
+      </div>
+      <p className={`mt-3 text-[22px] font-bold whitespace-nowrap ${amount > 0 ? colors.amount : 'text-[#171717]'}`}>
+        {formatDZD(amount)}
+      </p>
+      <p className="mt-1.5 text-[12.5px] text-[#6B7280]">{children}</p>
+    </section>
+  );
+}
+
+function Strong({ children }) {
+  return <span className="font-semibold text-[#171717]">{children}</span>;
+}
+
+function MetricCards({ metrics }) {
+  const { receivable, payable, overdue, paidThisMonth } = metrics;
+  return (
+    <div className={METRICS_GRID}>
+      <MetricCard label="À recevoir" icon={ArrowDownLeft} tone="purple" amount={receivable.amount}>
+        <Strong>{receivable.count}</Strong> {receivable.count > 1 ? 'factures clients non soldées' : 'facture client non soldée'}
+      </MetricCard>
+      <MetricCard label="À payer" icon={ArrowUpRight} tone="orange" amount={payable.amount}>
+        <Strong>{payable.count}</Strong>{' '}
+        {payable.count > 1 ? 'factures fournisseurs non soldées' : 'facture fournisseur non soldée'}
+      </MetricCard>
+      <MetricCard label="En retard" icon={AlertTriangle} tone="red" amount={overdue.amount}>
+        <Strong>{overdue.count}</Strong> {overdue.count > 1 ? 'factures échues' : 'facture échue'}
+        {overdue.count > 0 && ` · ${formatDZD(overdue.receivable)} clients`}
+      </MetricCard>
+      <MetricCard label="Payé ce mois-ci" icon={CheckCircle2} tone="green" amount={paidThisMonth.received}>
+        <Strong>{paidThisMonth.receivedCount}</Strong>{' '}
+        {paidThisMonth.receivedCount > 1 ? 'paiements reçus' : 'paiement reçu'}
+        {' · '}
+        {formatDZD(paidThisMonth.paidOut)} payés
+      </MetricCard>
+    </div>
   );
 }
 
@@ -121,6 +185,7 @@ function LoadingCards({ count, className }) {
   );
 }
 
+const METRICS_GRID = 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 mb-7';
 const TOTALS_GRID = 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4';
 
 export default function DashboardPage() {
@@ -159,6 +224,7 @@ export default function DashboardPage() {
   };
 
   const totals = data?.totals;
+  const metrics = data?.metrics;
   const loading = !data && !error;
 
   return (
@@ -217,6 +283,13 @@ export default function DashboardPage() {
           }}
         />
       )}
+
+      <SectionTitle
+        title="Indicateurs financiers"
+        hint={metrics ? formatMonthFR(metrics.paidThisMonth.month) : ''}
+      />
+      {loading && <LoadingCards count={4} className={METRICS_GRID} />}
+      {metrics && <MetricCards metrics={metrics} />}
 
       <SectionTitle title="Totaux des factures" hint="hors brouillons et factures annulées" />
       {loading && <LoadingCards count={3} className={TOTALS_GRID} />}
