@@ -20,4 +20,23 @@ export const dashboardRepository = {
       dueDate: row.due_date,
     }));
   },
+
+  /** Payments of the company with from <= payment_date < to, with the direction of their invoice. */
+  async listPaymentsBetween(companyId, from, to) {
+    const result = await query(
+      `SELECT p.id, p.amount, p.payment_date::text AS payment_date, i.direction
+       FROM payments p
+       JOIN invoices i ON i.id = p.invoice_id AND i.company_id = p.company_id
+       WHERE p.company_id = $1
+         AND p.payment_date >= $2::date
+         AND p.payment_date < $3::date`,
+      [companyId, from, to]
+    );
+    return result.rows.map((row) => ({
+      id: row.id,
+      amount: Number(row.amount),
+      paymentDate: row.payment_date,
+      direction: row.direction,
+    }));
+  },
 };

@@ -5,7 +5,7 @@
  * Uses the local auth bypass (DEV_BYPASS_AUTH=true); the database is replaced by
  * a mock of dashboardRepository.
  */
-import { describe, it, before, after, afterEach, mock } from 'node:test';
+import { describe, it, before, after, beforeEach, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { computeTotals } from '../src/modules/dashboard/dashboard.calculations.js';
 
@@ -167,6 +167,8 @@ describe('Dashboard totals — API (GET /api/dashboard)', () => {
     baseUrl = `http://127.0.0.1:${server.address().port}`;
   });
 
+  // The payments of the month are tested in dashboard.metrics.test.js.
+  beforeEach(() => mock.method(dashboardRepository, 'listPaymentsBetween', async () => []));
   afterEach(() => mock.restoreAll());
 
   after(async () => {
