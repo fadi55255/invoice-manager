@@ -1583,17 +1583,20 @@ export function InvoicesList({
                           >
                             <Eye className="w-4 h-4" />
                           </button>
-                          <button
-                            type="button"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              handleDownloadPdf(invoice);
-                            }}
-                            title="Télécharger PDF"
-                            className="p-1.5 rounded-lg hover:bg-[#F3F4F8] hover:text-[#6B5CE7] transition-colors"
-                          >
-                            <FileText className="w-4 h-4" />
-                          </button>
+                          {invoice.status !== 'draft' &&
+                            String(invoice.direction || invoice.category).toLowerCase() === 'vente' && (
+                              <button
+                                type="button"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  handleDownloadPdf(invoice);
+                                }}
+                                title="Télécharger PDF"
+                                className="p-1.5 rounded-lg hover:bg-[#F3F4F8] hover:text-[#6B5CE7] transition-colors"
+                              >
+                                <FileText className="w-4 h-4" />
+                              </button>
+                            )}
                         </div>
                       </td>
                     </tr>

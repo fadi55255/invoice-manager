@@ -6,7 +6,7 @@ import PdfButton from './PdfButton';
 
 // ONE drop-in component for the invoice preview footer:
 //   <InvoiceDraftTools invoice={previewInvoice} />
-// Draft + admin/accountant -> Modifier / Supprimer.  Sales invoices (every role) -> Générer le PDF.
+// Draft + admin/accountant -> Modifier / Supprimer. Sent sales invoices -> PDF.
 // After a save/delete the list is refreshed (page reload by default, or your own onChanged callback).
 export default function InvoiceDraftTools({ invoice, onChanged }) {
   const auth = useAuth();
