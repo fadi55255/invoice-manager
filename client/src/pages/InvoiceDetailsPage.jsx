@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -11,6 +11,8 @@ import {
   AlertTriangle,
   CheckCircle2,
   Loader2,
+  Paperclip,
+  FileDown,
 } from 'lucide-react';
 import {
   approveInvoiceVoid,
@@ -20,8 +22,15 @@ import {
   getInvoiceById,
   rejectInvoiceVoid,
   requestInvoiceVoid,
+  resendInvoice,
   sendInvoice,
 } from '../api/invoicesApi';
+import {
+  deleteInvoiceAttachment,
+  downloadInvoiceAttachment,
+  listInvoiceAttachments,
+  uploadInvoiceAttachment,
+} from '../api/attachmentsApi';
 import { recordPayment } from '../api/paymentsApi';
 import { useAuth } from '../context/AuthContext';
 import { InvoiceStatusBadge, VoidStatusBadge } from '../components/Badges';
@@ -39,6 +48,7 @@ const METHODS = {
 const ACTIVITY_LABELS = {
   created: 'Facture créée',
   sent: 'Facture envoyée',
+  resent: 'Facture renvoyée par e-mail',
   recorded: 'Paiement enregistré',
   payment_recorded: 'Paiement enregistré',
   marked_overdue: 'Facture marquée en retard',
@@ -56,6 +66,12 @@ function todayISO() {
 
 function toNumber(value) {
   return Number.parseFloat(String(value ?? '').replace(',', '.')) || 0;
+}
+
+function formatFileSize(sizeBytes) {
+  if (sizeBytes < 1024) return `${sizeBytes} B`;
+  if (sizeBytes < 1024 * 1024) return `${(sizeBytes / 1024).toFixed(1)} KB`;
+  return `${(sizeBytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
 function DetailRow({ label, value }) {
@@ -167,8 +183,18 @@ export default function InvoiceDetailsPage() {
   const [voidLoading, setVoidLoading] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [draftOpen, setDraftOpen] = useState(false);
+  const [attachments, setAttachments] = useState([]);
+  const [attachmentsLoading, setAttachmentsLoading] = useState(true);
+  const [attachmentsError, setAttachmentsError] = useState('');
+  const [attachmentsMessage, setAttachmentsMessage] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [deletingAttachmentId, setDeletingAttachmentId] = useState(null);
+  const [confirmDeleteAttachmentId, setConfirmDeleteAttachmentId] = useState(null);
+  const [resendConfirm, setResendConfirm] = useState(false);
+  const [resendLoading, setResendLoading] = useState(false);
+  const [resendMessage, setResendMessage] = useState(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
       setInvoice(await getInvoiceById(id));
@@ -178,11 +204,27 @@ export default function InvoiceDetailsPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [id]);
+
+  const loadAttachments = useCallback(async () => {
+    setAttachmentsLoading(true);
+    try {
+      setAttachments(await listInvoiceAttachments(id));
+      setAttachmentsError('');
+    } catch (err) {
+      setAttachmentsError(describeApiError(err));
+    } finally {
+      setAttachmentsLoading(false);
+    }
+  }, [id]);
 
   useEffect(() => {
-    load();
-  }, [id]);
+    const timer = window.setTimeout(() => {
+      load();
+      loadAttachments();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [load, loadAttachments]);
 
   const subtotal = useMemo(
     () => (invoice?.items || []).reduce((sum, item) => sum + toNumber(item.lineTotal), 0),
@@ -218,6 +260,88 @@ export default function InvoiceDetailsPage() {
     !pending &&
     !['draft', 'paid', 'void'].includes(status);
   const isSale = String(invoice.direction).toLowerCase() === 'vente';
+  const canDownloadPdf = isSale && status !== 'draft';
+  const canResend =
+    isSale &&
+    can('invoices.send') &&
+    ['sent', 'partially_paid', 'paid', 'overdue'].includes(status);
+
+  const handleAttachmentUpload = async (file) => {
+    setAttachmentsError('');
+    setAttachmentsMessage('');
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setAttachmentsError('Le fichier ne peut pas dépasser 5 Mo.');
+      return;
+    }
+    const extension = file.name.split('.').pop()?.toLowerCase();
+    const allowedMimeTypes = ['application/pdf', 'image/png', 'image/jpeg'];
+    const allowedExtensions = ['pdf', 'png', 'jpg', 'jpeg'];
+    if (
+      !allowedMimeTypes.includes(file.type) &&
+      !(file.type === '' && allowedExtensions.includes(extension))
+    ) {
+      setAttachmentsError('Type de fichier non accepté. Choisissez un PDF, PNG ou JPG/JPEG.');
+      return;
+    }
+
+    setUploading(true);
+    try {
+      await uploadInvoiceAttachment(id, file);
+      setAttachmentsMessage('Fichier envoyé avec succès.');
+      await loadAttachments();
+    } catch (err) {
+      setAttachmentsError(describeApiError(err));
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleAttachmentDownload = async (attachment) => {
+    setAttachmentsError('');
+    try {
+      const blob = await downloadInvoiceAttachment(attachment.id);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = attachment.originalName;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setAttachmentsError(describeApiError(err));
+    }
+  };
+
+  const handleAttachmentDelete = async (attachment) => {
+    setDeletingAttachmentId(attachment.id);
+    setAttachmentsError('');
+    setAttachmentsMessage('');
+    try {
+      await deleteInvoiceAttachment(attachment.id);
+      setAttachments((current) => current.filter((item) => item.id !== attachment.id));
+      setConfirmDeleteAttachmentId(null);
+      setAttachmentsMessage('Pièce jointe supprimée.');
+    } catch (err) {
+      setAttachmentsError(describeApiError(err));
+    } finally {
+      setDeletingAttachmentId(null);
+    }
+  };
+
+  const confirmResend = async () => {
+    setResendLoading(true);
+    setResendMessage(null);
+    try {
+      await resendInvoice(id);
+      setResendConfirm(false);
+      setResendMessage({ type: 'success', text: 'Facture renvoyée par e-mail.' });
+      await load();
+    } catch (err) {
+      setResendMessage({ type: 'error', text: describeApiError(err) });
+    } finally {
+      setResendLoading(false);
+    }
+  };
 
   const submitVoid = async (payload) => {
     setVoidLoading(true);
@@ -269,7 +393,7 @@ export default function InvoiceDetailsPage() {
     ACTIVITY_LABELS[action] || action.replaceAll('_', ' ');
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
+    <div className="mx-auto max-w-6xl space-y-5 overflow-x-hidden">
       <button type="button" onClick={() => navigate('/invoices')} className="inline-flex items-center gap-2 text-[13px] font-medium text-[#6B7280] hover:text-[#171717]">
         <ArrowLeft size={16} />
         Retour aux factures
@@ -314,9 +438,14 @@ export default function InvoiceDetailsPage() {
               <Plus size={15} /> Enregistrer un paiement
             </button>
           )}
-          {isSale && (
+          {canDownloadPdf && (
             <button type="button" onClick={downloadPdf} className="inline-flex items-center gap-2 rounded-[8px] border border-[#E5E7EB] px-3 py-2 text-[13px] font-medium text-[#374151]">
-              <Download size={15} /> Télécharger PDF
+              <Download size={15} /> Download PDF
+            </button>
+          )}
+          {canResend && (
+            <button type="button" onClick={() => { setResendConfirm(true); setResendMessage(null); }} className="inline-flex items-center gap-2 rounded-[8px] border border-[#DDD8FD] px-3 py-2 text-[13px] font-medium text-[#6B5CE7]">
+              <Send size={15} /> Resend by email
             </button>
           )}
           {canRequestVoid && (
@@ -331,6 +460,35 @@ export default function InvoiceDetailsPage() {
           )}
         </div>
       </div>
+
+      {resendMessage && (
+        <div
+          role={resendMessage.type === 'error' ? 'alert' : 'status'}
+          className={`rounded-[8px] border px-4 py-3 text-[13px] ${
+            resendMessage.type === 'error'
+              ? 'border-[#E57373] bg-[#FDECEC] text-[#DC2626]'
+              : 'border-[#BFE4D5] bg-[#ECFDF3] text-[#15803D]'
+          }`}
+        >
+          {resendMessage.text}
+        </div>
+      )}
+      {resendConfirm && (
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[#DDD8FD] bg-white p-4">
+          <p className="min-w-0 text-[13px] text-[#374151]">
+            Resend this invoice to {invoice.contact?.email || 'the customer email on the invoice'}?
+          </p>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => setResendConfirm(false)} disabled={resendLoading} className="rounded-[8px] border border-[#E5E7EB] px-3 py-2 text-[13px]">
+              Cancel
+            </button>
+            <button type="button" onClick={confirmResend} disabled={resendLoading} className="inline-flex items-center gap-2 rounded-[8px] bg-[#897DF9] px-3 py-2 text-[13px] font-medium text-white disabled:opacity-50">
+              {resendLoading && <Loader2 size={14} className="animate-spin" />}
+              Confirm resend
+            </button>
+          </div>
+        </section>
+      )}
 
       {status === 'void' && (
         <div className="flex items-start gap-3 rounded-[12px] border border-[#F5C2C2] bg-[#FDECEC] p-4 text-[13px] text-[#991B1B]">
@@ -419,6 +577,96 @@ export default function InvoiceDetailsPage() {
           <DetailRow label="Montant payé" value={formatDZD(invoice.paidAmount)} />
           <DetailRow label="Reste à payer" value={status === 'void' ? '—' : formatDZD(invoice.balance)} />
         </dl>
+      </section>
+
+      <section
+        className="min-w-0 rounded-[12px] border border-[#E5E7EB] bg-white p-5"
+        onDragOver={(event) => {
+          if (can('invoices.update')) event.preventDefault();
+        }}
+        onDrop={(event) => {
+          if (!can('invoices.update')) return;
+          event.preventDefault();
+          handleAttachmentUpload(event.dataTransfer.files?.[0]);
+        }}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="flex items-center gap-2 text-[15px] font-semibold">
+              <Paperclip size={16} /> Attachments
+            </h2>
+            <p className="mt-1 text-[12px] text-[#6B7280]">PDF, PNG and JPG/JPEG files up to 5 MB.</p>
+          </div>
+          {can('invoices.update') && (
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-[8px] bg-[#897DF9] px-3 py-2 text-[13px] font-medium text-white hover:bg-[#7769E8]">
+              {uploading ? <Loader2 size={15} className="animate-spin" /> : <FileDown size={15} />}
+              {uploading ? 'Uploading…' : 'Upload file'}
+              <input
+                type="file"
+                accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+                className="sr-only"
+                disabled={uploading}
+                onChange={(event) => {
+                  handleAttachmentUpload(event.target.files?.[0]);
+                  event.target.value = '';
+                }}
+              />
+            </label>
+          )}
+        </div>
+
+        {attachmentsError && (
+          <p role="alert" className="mt-4 rounded-[8px] border border-[#E57373] bg-[#FDECEC] px-3 py-2 text-[13px] text-[#DC2626]">
+            {attachmentsError}
+          </p>
+        )}
+        {attachmentsMessage && (
+          <p role="status" className="mt-4 rounded-[8px] border border-[#BFE4D5] bg-[#ECFDF3] px-3 py-2 text-[13px] text-[#15803D]">
+            {attachmentsMessage}
+          </p>
+        )}
+        {attachmentsLoading ? (
+          <p className="mt-5 text-[13px] text-[#6B7280]">Loading attachments…</p>
+        ) : attachments.length === 0 ? (
+          <p className="mt-5 text-center text-[13px] text-[#6B7280]">
+            No attachments yet. {can('invoices.update') ? 'Drop a file here or use Upload file.' : ''}
+          </p>
+        ) : (
+          <ul className="mt-4 divide-y divide-[#F0F1F3]">
+            {attachments.map((attachment) => (
+              <li key={attachment.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="break-all text-[13px] font-medium text-[#171717]">{attachment.originalName}</p>
+                  <p className="mt-1 break-words text-[12px] text-[#6B7280]">
+                    {formatFileSize(attachment.sizeBytes)} · {formatDateTimeFR(attachment.createdAt)} · {attachment.uploadedBy?.name || 'Unknown uploader'}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button type="button" onClick={() => handleAttachmentDownload(attachment)} aria-label={`Download ${attachment.originalName}`} className="rounded-[8px] border border-[#E5E7EB] p-2 text-[#374151] hover:bg-[#F5F5F7]">
+                    <Download size={15} />
+                  </button>
+                  {can('invoices.update') && (
+                    confirmDeleteAttachmentId === attachment.id ? (
+                      <div className="flex items-center gap-2">
+                        <span className="text-[12px] text-[#6B7280]">Delete?</span>
+                        <button type="button" onClick={() => handleAttachmentDelete(attachment)} disabled={deletingAttachmentId === attachment.id} className="rounded-[8px] bg-[#DC2626] px-2.5 py-2 text-[12px] font-medium text-white disabled:opacity-50">
+                          {deletingAttachmentId === attachment.id ? 'Deleting…' : 'Confirm'}
+                        </button>
+                        <button type="button" onClick={() => setConfirmDeleteAttachmentId(null)} disabled={deletingAttachmentId === attachment.id} aria-label="Cancel delete" className="rounded-[8px] border border-[#E5E7EB] p-2 text-[#6B7280]">
+                          <X size={14} />
+                        </button>
+                      </div>
+                    ) : (
+                      <button type="button" onClick={() => setConfirmDeleteAttachmentId(attachment.id)} aria-label={`Delete ${attachment.originalName}`} className="rounded-[8px] border border-[#E57373] p-2 text-[#DC2626] hover:bg-[#FDECEC]">
+                        <Trash2 size={15} />
+                      </button>
+                    )
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       <section className="grid gap-5 lg:grid-cols-2">

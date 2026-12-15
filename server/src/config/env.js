@@ -20,4 +20,13 @@ export const env = {
   companyName: process.env.COMPANY_NAME || 'Ma Société',
   companyAddress: process.env.COMPANY_ADDRESS || '',
   companyLogoPath: process.env.COMPANY_LOGO_PATH || '',
+  uploadsDir: process.env.UPLOADS_DIR || './uploads',
+  smtp: {
+    host: process.env.SMTP_HOST || '',
+    port: Number(process.env.SMTP_PORT || 587),
+    secure: process.env.SMTP_SECURE === 'true',
+    user: process.env.SMTP_USER || '',
+    pass: process.env.SMTP_PASS || '',
+    from: process.env.MAIL_FROM || process.env.SMTP_FROM || '',
+  },
 };

@@ -185,6 +185,15 @@ export const invoiceIdParamSchema = z.object({
   id: z.string().uuid('Identifiant de facture invalide.'),
 });
 
+export const resendInvoiceSchema = z.object({
+  to: z.string().trim().email('Adresse e-mail invalide.').optional(),
+  message: z
+    .string()
+    .trim()
+    .max(2000, 'Le message ne peut pas dépasser 2000 caractères.')
+    .optional(),
+});
+
 export const voidRequestSchema = z.object({
   reason: z
     .string()

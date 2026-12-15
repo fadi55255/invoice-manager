@@ -10,9 +10,13 @@ import {
   voidRequestSchema,
   voidApproveSchema,
   voidRejectSchema,
+  resendInvoiceSchema,
 } from './invoices.schema.js';
 import { invoicesService } from './invoices.service.js';
 import { invoiceDraftRouter } from './invoices.draft.routes.js';
+import { attachmentsService } from '../attachments/attachments.service.js';
+import { uploadAttachmentFile } from '../attachments/attachments.upload.js';
+import { invoiceAttachmentsParamSchema } from '../attachments/attachments.schema.js';
 
 export const invoicesRouter = Router();
 
@@ -39,6 +43,76 @@ invoicesRouter.post(
       res.json({ data: invoice });
     } catch (err) {
       next(err);
+    }
+  }
+);
+
+invoicesRouter.get(
+  '/:id/pdf',
+  requirePermission('invoices.read'),
+  async (req, res, next) => {
+    try {
+      const { id } = invoiceIdParamSchema.parse(req.params);
+      const { buffer, filename } = await invoicesService.getSentInvoicePdf(
+        req.user.company_id,
+        id
+      );
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.send(buffer);
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+invoicesRouter.post(
+  '/:id/resend',
+  requirePermission('invoices.send'),
+  async (req, res, next) => {
+    try {
+      const { id } = invoiceIdParamSchema.parse(req.params);
+      const body = resendInvoiceSchema.parse(req.body || {});
+      res.json({
+        data: await invoicesService.resendInvoice(
+          req.user.company_id,
+          id,
+          body,
+          req.user
+        ),
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+invoicesRouter.post(
+  '/:id/attachments',
+  requirePermission('invoices.update'),
+  uploadAttachmentFile,
+  async (req, res, next) => {
+    try {
+      const { id } = invoiceAttachmentsParamSchema.parse(req.params);
+      const attachment = await attachmentsService.upload(id, req.file, req.user);
+      res.status(201).json({ data: attachment });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+invoicesRouter.get(
+  '/:id/attachments',
+  requirePermission('invoices.read'),
+  async (req, res, next) => {
+    try {
+      const { id } = invoiceAttachmentsParamSchema.parse(req.params);
+      res.json({
+        data: await attachmentsService.list(id, req.user.company_id),
+      });
+    } catch (error) {
+      next(error);
     }
   }
 );

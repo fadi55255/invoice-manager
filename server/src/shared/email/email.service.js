@@ -27,6 +27,16 @@ function getTransporter() {
  * Sends an email with optional attachments.
  */
 export async function sendEmail({ to, subject, html, text, attachments = [] }) {
+  if (!env.smtp?.host && env.nodeEnv !== 'production') {
+    console.info('[email:development]', {
+      to,
+      subject,
+      text,
+      attachments: attachments.map((attachment) => attachment.filename),
+    });
+    return { messageId: 'development-log' };
+  }
+
   const transport = getTransporter();
   try {
     const info = await transport.sendMail({

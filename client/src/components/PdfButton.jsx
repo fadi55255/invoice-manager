@@ -14,7 +14,13 @@ export default function PdfButton({ invoice }) {
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
 
   const rawDirection = invoice?.direction ?? invoice?.category ?? invoice?.type;
-  if (!invoice || PURCHASE_DIRECTIONS.includes(String(rawDirection).toLowerCase())) return null;
+  if (
+    !invoice ||
+    invoice.status === 'draft' ||
+    PURCHASE_DIRECTIONS.includes(String(rawDirection).toLowerCase())
+  ) {
+    return null;
+  }
 
   const open = async () => {
     setLoading(true);

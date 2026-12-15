@@ -95,6 +95,13 @@ export function sendInvoice(id) {
   return invoiceRequest(`/invoices/${id}/send`, { method: 'POST' });
 }
 
+export function resendInvoice(id, payload = {}) {
+  return invoiceRequest(`/invoices/${id}/resend`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export function requestInvoiceVoid(id, reason) {
   return invoiceRequest(`/invoices/${id}/void-request`, {
     method: 'POST',

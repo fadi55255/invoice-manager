@@ -13,13 +13,15 @@ export class ApiError extends Error {
   }
 }
 
-export async function request(path, init = {}) {
+async function sendRequest(path, init = {}) {
   const token =
     localStorage.getItem('invoice_manager_token') ||
     localStorage.getItem('token');
 
   const headers = {
-    'Content-Type': 'application/json',
+    ...(typeof FormData !== 'undefined' && init.body instanceof FormData
+      ? {}
+      : { 'Content-Type': 'application/json' }),
     'x-dev-role': DEV_ROLE,
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...(init.headers || {}),
@@ -49,7 +51,17 @@ export async function request(path, init = {}) {
     );
   }
 
-  return res.json();
+  return res;
+}
+
+export async function request(path, init = {}) {
+  const response = await sendRequest(path, init);
+  return response.json();
+}
+
+export async function requestBlob(path, init = {}) {
+  const response = await sendRequest(path, init);
+  return response.blob();
 }
 
 function buildQueryString(params = {}) {
