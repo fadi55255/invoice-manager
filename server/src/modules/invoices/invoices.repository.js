@@ -620,6 +620,7 @@ export const invoicesRepository = {
         city: row.contact_city,
         postalCode: row.contact_postal_code,
       },
+      issueDate: toIsoDate(row.issue_date),
       company: {
         id: row.company_id_full,
         name: row.company_name,

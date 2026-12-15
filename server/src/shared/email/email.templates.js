@@ -28,6 +28,7 @@ export function buildInvoiceEmail({
   dueDate,
   total,
   companyName,
+  message = '',
 }) {
   const subject = `Facture ${invoiceNumber} – ${companyName}`;
   const issue = formatDate(issueDate);
@@ -44,6 +45,7 @@ export function buildInvoiceEmail({
     `Date d'échéance   : ${due}`,
     `Montant total     : ${amount}`,
     '',
+    ...(message ? [message, ''] : []),
     'La facture est jointe à cet e-mail au format PDF.',
     '',
     'Cordialement,',
@@ -83,6 +85,7 @@ export function buildInvoiceEmail({
                 <td style="padding:10px 14px;text-align:right;border-top:1px solid #e5e7eb;font-weight:bold;font-size:16px;">${escapeHtml(amount)}</td>
               </tr>
             </table>
+            ${message ? `<p style="margin:20px 0 0;color:#4b5563;">${escapeHtml(message).replace(/\r?\n/g, '<br>')}</p>` : ''}
             <p style="margin:20px 0 0;color:#4b5563;">La facture est jointe à cet e-mail au format PDF.</p>
             <p style="margin:24px 0 0;">Cordialement,<br>${escapeHtml(companyName)}</p>
           </td>
