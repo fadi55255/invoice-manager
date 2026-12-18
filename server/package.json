@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "vitest run tests/payments.test.js",
+    "test": "vitest run tests/payments.test.js tests/overdueDetectionAndReminders.test.js",
     "start": "node src/index.js",
     "dev": "nodemon src/index.js"
   },
