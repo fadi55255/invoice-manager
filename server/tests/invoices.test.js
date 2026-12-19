@@ -364,11 +364,12 @@ describe('Invoices Filter API (/api/invoices)', () => {
         dateField: 'issueDate',
         q: 'El Amel',
       });
-
-      assert.equal(
+      
+      assert.strictEqual(
         whereClause,
-        'WHERE i.company_id = $1 AND i.status = ANY($2::text[]) AND i.direction = $3 AND (i.number ILIKE $4 OR c.name ILIKE $4 OR c.email ILIKE $4) AND i.issue_date >= $5::date AND i.issue_date <= $6::date'
+        "WHERE i.company_id = $1 AND i.status = ANY($2::text[]) AND i.direction = $3 AND (i.number ILIKE $4 OR COALESCE(i.supplier_reference, '') ILIKE $4 OR c.name ILIKE $4 OR c.email ILIKE $4) AND i.issue_date >= $5::date AND i.issue_date <= $6::date"
       );
+
       assert.deepEqual(params, [
         COMPANY_ID,
         ['sent', 'overdue'],

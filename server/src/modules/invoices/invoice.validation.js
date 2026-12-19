@@ -1,71 +1,78 @@
-import { computeInvoice } from './invoice.calculations.js';
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-const MAX_AMOUNT = 9999999999.99; // limit of NUMERIC(12,2)
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-const isDate = (value) => {
-  if (typeof value !== 'string' || !/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(`${value}T00:00:00Z`);
-  // Rejects impossible dates such as 2026-02-30.
-  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
-};
-
-// A real JSON number, within range, with at most 2 decimals.
-const isAmount = (value, max = MAX_AMOUNT) =>
-  typeof value === 'number' &&
-  Number.isFinite(value) &&
-  value >= 0 &&
-  value <= max &&
-  Math.abs(value * 100 - Math.round(value * 100)) < 1e-4;
+function isValidIsoDate(value) {
+  if (!ISO_DATE_RE.test(String(value || ''))) return false;
+  const [y, m, d] = String(value).split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() + 1 === m && dt.getUTCDate() === d;
+}
 
 export function validateInvoice(body) {
   const errors = {};
-  const data = body && typeof body === 'object' ? body : {};
-  const { direction, contactId, issueDate, dueDate, items, notes } = data;
+  const direction = body?.direction;
 
-  if (!['vente', 'achat'].includes(direction)) errors.direction = 'Type de facture invalide.';
-  if (typeof contactId !== 'string' || !UUID.test(contactId)) {
-    errors.contactId = 'Contact obligatoire.';
-  }
-  if (!isDate(issueDate)) errors.issueDate = "Date d'émission invalide.";
-  if (!isDate(dueDate)) errors.dueDate = "Date d'échéance invalide.";
-  else if (isDate(issueDate) && dueDate < issueDate) {
-    errors.dueDate = "L'échéance ne peut pas précéder la date d'émission.";
-  }
-  if (notes != null && (typeof notes !== 'string' || notes.length > 500)) {
-    errors.notes = '500 caractères maximum.';
+  if (direction !== 'vente' && direction !== 'achat') {
+    errors.direction = 'La direction doit être "vente" ou "achat".';
   }
 
-  let itemsValid = false;
-  if (!Array.isArray(items) || items.length === 0 || items.length > 100) {
-    errors.items = 'Ajoutez entre 1 et 100 lignes.';
+  if (!body?.contactId || typeof body.contactId !== 'string') {
+    errors.contactId =
+      direction === 'achat' ? 'Le fournisseur est obligatoire.' : 'Le client est obligatoire.';
+  }
+
+  if (!isValidIsoDate(body?.issueDate)) {
+    errors.issueDate = "La date d'émission (YYYY-MM-DD) est obligatoire.";
+  }
+
+  if (!isValidIsoDate(body?.dueDate)) {
+    errors.dueDate = "La date d'échéance (YYYY-MM-DD) est obligatoire.";
+  } else if (isValidIsoDate(body?.issueDate) && body.dueDate < body.issueDate) {
+    errors.dueDate = "La date d'échéance ne peut pas précéder la date d'émission.";
+  }
+
+  if (body?.supplierReference !== undefined && body?.supplierReference !== null) {
+    const ref = String(body.supplierReference).trim();
+    if (ref.length > 120) {
+      errors.supplierReference = 'La référence fournisseur ne doit pas dépasser 120 caractères.';
+    }
+    if (direction === 'vente' && ref.length > 0) {
+      errors.supplierReference = 'La référence fournisseur est réservée aux factures d’achat.';
+    }
+  }
+
+  const items = Array.isArray(body?.items) ? body.items : [];
+  if (items.length === 0) {
+    errors.items = 'Au moins une ligne de facture est requise.';
   } else {
-    itemsValid = true;
-    items.forEach((item, i) => {
-      const fail = (field, message) => {
-        errors[`items.${i}.${field}`] = message;
-        itemsValid = false;
-      };
-      const description = typeof item?.description === 'string' ? item.description.trim() : '';
-      if (!description || description.length > 200) {
-        fail('description', 'Désignation obligatoire (200 caractères maximum).');
+    const itemErrors = {};
+    items.forEach((item, idx) => {
+      const lineErr = {};
+      if (!item || typeof item.description !== 'string' || !item.description.trim()) {
+        lineErr.description = 'La désignation est obligatoire.';
       }
-      if (!isAmount(item?.quantity) || item.quantity <= 0) {
-        fail('quantity', 'Quantité supérieure à 0, 2 décimales maximum.');
+      const qty = Number(item?.quantity);
+      if (!Number.isFinite(qty) || qty <= 0) {
+        lineErr.quantity = 'La quantité doit être supérieure à 0.';
       }
-      if (!isAmount(item?.unitPrice)) {
-        fail('unitPrice', 'Prix positif ou nul, 2 décimales maximum.');
+      const unitPrice = Number(item?.unitPrice);
+      if (!Number.isFinite(unitPrice) || unitPrice < 0) {
+        lineErr.unitPrice = 'Le prix unitaire doit être supérieur ou égal à 0.';
       }
-      if (!isAmount(item?.taxRate, 100)) fail('taxRate', 'TVA entre 0 et 100.');
+      const taxRate = Number(item?.taxRate);
+      if (!Number.isFinite(taxRate) || taxRate < 0 || taxRate > 100) {
+        lineErr.taxRate = 'Le taux de TVA doit être compris entre 0 et 100.';
+      }
+      if (Object.keys(lineErr).length > 0) {
+        itemErrors[idx] = lineErr;
+      }
     });
+    if (Object.keys(itemErrors).length > 0) {
+      errors.itemErrors = itemErrors;
+    }
   }
 
-  if (itemsValid) {
-    const { total } = computeInvoice(items);
-    if (total <= 0) errors.total = 'Le total doit être supérieur à 0.';
-    else if (total > MAX_AMOUNT) errors.total = 'Le total est trop grand.';
-  }
-
-  return { errors, isValid: Object.keys(errors).length === 0 };
+  return {
+    errors,
+    isValid: Object.keys(errors).length === 0,
+  };
 }

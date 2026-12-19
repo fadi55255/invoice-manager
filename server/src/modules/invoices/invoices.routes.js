@@ -7,22 +7,12 @@ import {
 import {
   invoiceIdParamSchema,
   listInvoicesQuerySchema,
-  voidRequestSchema,
-  voidApproveSchema,
-  voidRejectSchema,
-  resendInvoiceSchema,
 } from './invoices.schema.js';
 import { invoicesService } from './invoices.service.js';
-import { invoiceDraftRouter } from './invoices.draft.routes.js';
-import { attachmentsService } from '../attachments/attachments.service.js';
-import { uploadAttachmentFile } from '../attachments/attachments.upload.js';
-import { invoiceAttachmentsParamSchema } from '../attachments/attachments.schema.js';
 
 export const invoicesRouter = Router();
 
-// Every invoice route: logged in + active member of a company.
 invoicesRouter.use(authenticate, requireCompany);
-invoicesRouter.use('/', invoiceDraftRouter);
 
 invoicesRouter.post('/', requirePermission('invoices.create'), async (req, res, next) => {
   try {
@@ -33,149 +23,15 @@ invoicesRouter.post('/', requirePermission('invoices.create'), async (req, res, 
   }
 });
 
-invoicesRouter.post(
-  '/:id/send',
-  requirePermission('invoices.send'),
-  async (req, res, next) => {
-    try {
-      const { id } = invoiceIdParamSchema.parse(req.params);
-      const invoice = await invoicesService.sendInvoice(req.user.company_id, id, req.user);
-      res.json({ data: invoice });
-    } catch (err) {
-      next(err);
-    }
+invoicesRouter.post('/:id/reminder', requirePermission('invoices.read'), async (req, res, next) => {
+  try {
+    const { id } = invoiceIdParamSchema.parse(req.params);
+    const result = await invoicesService.sendReminder(req.user.company_id, id, req.user);
+    res.json({ data: result });
+  } catch (err) {
+    next(err);
   }
-);
-
-invoicesRouter.get(
-  '/:id/pdf',
-  requirePermission('invoices.read'),
-  async (req, res, next) => {
-    try {
-      const { id } = invoiceIdParamSchema.parse(req.params);
-      const { buffer, filename } = await invoicesService.getSentInvoicePdf(
-        req.user.company_id,
-        id
-      );
-      res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-      res.send(buffer);
-    } catch (error) {
-      next(error);
-    }
-  }
-);
-
-invoicesRouter.post(
-  '/:id/resend',
-  requirePermission('invoices.send'),
-  async (req, res, next) => {
-    try {
-      const { id } = invoiceIdParamSchema.parse(req.params);
-      const body = resendInvoiceSchema.parse(req.body || {});
-      res.json({
-        data: await invoicesService.resendInvoice(
-          req.user.company_id,
-          id,
-          body,
-          req.user
-        ),
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-);
-
-invoicesRouter.post(
-  '/:id/attachments',
-  requirePermission('invoices.update'),
-  uploadAttachmentFile,
-  async (req, res, next) => {
-    try {
-      const { id } = invoiceAttachmentsParamSchema.parse(req.params);
-      const attachment = await attachmentsService.upload(id, req.file, req.user);
-      res.status(201).json({ data: attachment });
-    } catch (error) {
-      next(error);
-    }
-  }
-);
-
-invoicesRouter.get(
-  '/:id/attachments',
-  requirePermission('invoices.read'),
-  async (req, res, next) => {
-    try {
-      const { id } = invoiceAttachmentsParamSchema.parse(req.params);
-      res.json({
-        data: await attachmentsService.list(id, req.user.company_id),
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-);
-
-invoicesRouter.post(
-  '/:id/void-request',
-  requirePermission('invoices.void_request'),
-  async (req, res, next) => {
-    try {
-      const { id } = invoiceIdParamSchema.parse(req.params);
-      const body = voidRequestSchema.parse(req.body);
-      const invoice = await invoicesService.requestVoid(
-        req.user.company_id,
-        id,
-        req.user,
-        body.reason
-      );
-      res.json({ data: invoice });
-    } catch (err) {
-      next(err);
-    }
-  }
-);
-
-invoicesRouter.post(
-  '/:id/void-approve',
-  requirePermission('invoices.void'),
-  async (req, res, next) => {
-    try {
-      const { id } = invoiceIdParamSchema.parse(req.params);
-      const body = voidApproveSchema.parse(req.body || {});
-      const invoice = await invoicesService.approveVoid(
-        req.user.company_id,
-        id,
-        req.user,
-        body.reason
-      );
-      res.json({ data: invoice });
-    } catch (err) {
-      next(err);
-    }
-  }
-);
-
-invoicesRouter.post(
-  '/:id/void-reject',
-  requirePermission('invoices.void'),
-  async (req, res, next) => {
-    try {
-      const { id } = invoiceIdParamSchema.parse(req.params);
-      const body = voidRejectSchema.parse(req.body || {});
-      const invoice = await invoicesService.rejectVoid(
-        req.user.company_id,
-        id,
-        req.user,
-        body.rejection_reason
-      );
-      res.json({ data: invoice });
-    } catch (err) {
-      next(err);
-    }
-  }
-);
+});
 
 invoicesRouter.get(
   '/statuses',

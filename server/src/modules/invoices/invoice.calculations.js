@@ -1,38 +1,37 @@
-// Money is computed with integers (hundredths) so there are no floating-point errors.
+const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 
-const toHundredths = (value) => BigInt(Math.round(Number(value) * 100));
+export function computeInvoice(items = []) {
+  let subtotal = 0;
+  let tax = 0;
 
-// Integer division rounded half-up (all our values are positive or zero).
-const divRound = (a, b) => (a + b / 2n) / b;
+  for (const item of items) {
+    const qty = Number(item.quantity) || 0;
+    const unitPrice = Number(item.unitPrice) || 0;
+    const taxRate = Number(item.taxRate) || 0;
 
-const toAmount = (hundredths) => Number(hundredths) / 100;
-
-function computeLineHundredths({ quantity, unitPrice, taxRate }) {
-  const subtotal = divRound(toHundredths(quantity) * toHundredths(unitPrice), 100n);
-  const tax = divRound(subtotal * toHundredths(taxRate), 10000n);
-  return { subtotal, tax, total: subtotal + tax };
-}
-
-export function computeInvoice(items) {
-  let subtotal = 0n;
-  let tax = 0n;
-
-  const lines = items.map((item) => {
-    const line = computeLineHundredths(item);
-    subtotal += line.subtotal;
-    tax += line.tax;
-    return {
-      ...item,
-      lineSubtotal: toAmount(line.subtotal),
-      lineTax: toAmount(line.tax),
-      lineTotal: toAmount(line.total),
-    };
-  });
+    const lineSubtotal = round2(qty * unitPrice);
+    const lineTax = round2((lineSubtotal * taxRate) / 100);
+    subtotal = round2(subtotal + lineSubtotal);
+    tax = round2(tax + lineTax);
+  }
 
   return {
-    lines,
-    subtotal: toAmount(subtotal),
-    tax: toAmount(tax),
-    total: toAmount(subtotal + tax),
+    subtotal,
+    tax,
+    total: round2(subtotal + tax),
   };
+}
+
+export function computePayableBalance(total, paidAmount, status) {
+  if (status === 'void') return 0;
+  const t = Number(total) || 0;
+  const p = Number(paidAmount) || 0;
+  return round2(Math.max(0, t - p));
+}
+
+export function shouldMarkOverdue({ status, dueDate, balance, todayIso }) {
+  if (!['sent', 'partially_paid'].includes(status)) return false;
+  if (round2(balance) <= 0) return false;
+  if (!dueDate || !todayIso) return false;
+  return String(dueDate).slice(0, 10) < String(todayIso).slice(0, 10);
 }
