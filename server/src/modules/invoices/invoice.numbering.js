@@ -1,22 +1,34 @@
-// Must be called with the same client (transaction) that inserts the invoice.
-// Numbering is per company: each company has its own INV-2026-0001, INV-2026-0002...
+// Generates unique, sequential invoice numbers per company, direction, and year.
+// Sales (vente): INV-YYYY-NNNN | Purchases (achat): PUR-YYYY-NNNN
+// Counter increments atomically in DB and is never decremented or reused.
+
+const PREFIX_BY_DIRECTION = {
+  vente: 'INV',
+  achat: 'PUR',
+};
+
+export function getInvoicePrefix(direction) {
+  return PREFIX_BY_DIRECTION[direction] || 'INV';
+}
+
 export async function nextInvoiceNumber(client, direction, issueDate, companyId) {
   if (!companyId) {
-    throw new Error('nextInvoiceNumber requires a companyId');
+    throw new Error('nextInvoiceNumber requires companyId');
   }
-  const prefix = direction === 'achat' ? 'PUR' : 'INV';
-  const year = Number(issueDate.slice(0, 4));
+  const normalizedDir = direction === 'achat' ? 'achat' : 'vente';
+  const prefix = getInvoicePrefix(normalizedDir);
+  const year = String(issueDate || '').slice(0, 4) || String(new Date().getUTCFullYear());
 
-  // One atomic statement: it locks the counter row until COMMIT,
-  // so two simultaneous requests can never get the same number.
   const { rows } = await client.query(
-    `INSERT INTO invoice_counters (company_id, prefix, year, last_number)
+    `INSERT INTO invoice_counters (company_id, direction, year, last_seq)
      VALUES ($1, $2, $3, 1)
-     ON CONFLICT (company_id, prefix, year)
-     DO UPDATE SET last_number = invoice_counters.last_number + 1
-     RETURNING last_number`,
-    [companyId, prefix, year]
+     ON CONFLICT (company_id, direction, year)
+     DO UPDATE SET last_seq = invoice_counters.last_seq + 1
+     RETURNING last_seq`,
+    [companyId, normalizedDir, year]
   );
 
-  return `${prefix}-${year}-${String(rows[0].last_number).padStart(4, '0')}`;
+  const seq = Number(rows[0].last_seq);
+  const padded = String(seq).padStart(4, '0');
+  return `${prefix}-${year}-${padded}`;
 }
