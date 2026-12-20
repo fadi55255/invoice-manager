@@ -1,6 +1,7 @@
 import cron from 'node-cron';
 import { query } from '../config/pool.js';
 import { sendEmail } from '../shared/email/email.service.js';
+import { buildReminderEmail } from '../shared/email/email.templates.js';
 import { logActivity } from '../modules/activity-logs/activityLog.js';
 import {
   getDueReminderPeriod,
@@ -27,55 +28,6 @@ function toReferenceDate(referenceDate) {
   const month = String(today.getMonth() + 1).padStart(2, '0');
   const day = String(today.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
-}
-
-function formatDate(value) {
-  const text = String(value ?? '').slice(0, 10);
-  const [year, month, day] = text.split('-');
-  return year && month && day ? `${day}/${month}/${year}` : '';
-}
-
-function formatAmount(value) {
-  return `${new Intl.NumberFormat('fr-FR', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(Number(value)).replace(/[\u202f\u00a0]/g, ' ')} DA`;
-}
-
-function buildReminderEmail(invoice) {
-  const companyName = invoice.company_name || 'Votre entreprise';
-  const contactName = invoice.contact_name || 'Cher client';
-  const subject = `Relance de facture ${invoice.number} - ${companyName}`;
-  const dueDate = formatDate(invoice.due_date);
-  const balance = formatAmount(invoice.balance);
-
-  const text = [
-    `Bonjour ${contactName},`,
-    '',
-    `Nous vous rappelons que la facture ${invoice.number} arrive ou est arrivée à échéance.`,
-    `Date d'échéance : ${dueDate}`,
-    `Solde restant dû : ${balance}`,
-    '',
-    'Merci de procéder au règlement dans les meilleurs délais.',
-    '',
-    'Cordialement,',
-    companyName,
-  ].join('\n');
-
-  return {
-    subject,
-    text,
-    html: [
-      '<div style="font-family:Arial,sans-serif;color:#1f2937">',
-      `<p>Bonjour ${contactName},</p>`,
-      `<p>Nous vous rappelons que la facture <strong>${invoice.number}</strong> arrive ou est arrivée à échéance.</p>`,
-      `<p>Date d'échéance : <strong>${dueDate}</strong><br>`,
-      `Solde restant dû : <strong>${balance}</strong></p>`,
-      '<p>Merci de procéder au règlement dans les meilleurs délais.</p>',
-      `<p>Cordialement,<br>${companyName}</p>`,
-      '</div>',
-    ].join(''),
-  };
 }
 
 export async function processDueReminders({
@@ -164,7 +116,15 @@ export async function processDueReminders({
     }
 
     try {
-      const email = buildReminderEmail(invoice);
+      const email = buildReminderEmail({
+        customerName: invoice.contact_name || 'Cher client',
+        invoiceNumber: invoice.number,
+        dueDate: invoice.due_date,
+        balance: invoice.balance,
+        companyName: invoice.company_name || 'Votre entreprise',
+        reminderPeriod: reminderPeriod.period,
+      });
+
       await sender({
         to: invoice.contact_email,
         subject: email.subject,

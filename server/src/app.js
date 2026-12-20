@@ -10,6 +10,7 @@ import { usersRouter } from './modules/users/users.routes.js';
 import { profileRouter } from './modules/profile/profile.routes.js';
 import { dashboardRouter } from './modules/dashboard/dashboard.routes.js';
 import { attachmentsRouter } from './modules/attachments/attachments.routes.js';
+import { remindersRouter } from './modules/reminders/reminders.routes.js';
 
 const app = express();
 
@@ -36,6 +37,7 @@ app.use('/api/business', businessesRouter);
 app.use('/api/users', usersRouter);
 app.use('/api/profile', profileRouter);
 app.use('/api/dashboard', dashboardRouter);
+app.use('/api/reminders', remindersRouter);
 
 // 3. Error handlers (always after all routes)
 app.use(notFoundHandler);
