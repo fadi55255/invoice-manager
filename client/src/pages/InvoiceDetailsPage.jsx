@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
+  Bell,
   Download,
   Edit3,
   Plus,
@@ -31,6 +32,10 @@ import {
   listInvoiceAttachments,
   uploadInvoiceAttachment,
 } from '../api/attachmentsApi';
+import {
+  fetchInvoiceReminders,
+  sendManualInvoiceReminder,
+} from '../api/remindersApi';
 import { recordPayment } from '../api/paymentsApi';
 import { useAuth } from '../context/AuthContext';
 import { InvoiceStatusBadge, VoidStatusBadge } from '../components/Badges';
@@ -49,6 +54,7 @@ const ACTIVITY_LABELS = {
   created: 'Facture créée',
   sent: 'Facture envoyée',
   resent: 'Facture renvoyée par e-mail',
+  reminder_sent: 'Rappel envoyé par e-mail',
   recorded: 'Paiement enregistré',
   payment_recorded: 'Paiement enregistré',
   marked_overdue: 'Facture marquée en retard',
@@ -193,6 +199,9 @@ export default function InvoiceDetailsPage() {
   const [resendConfirm, setResendConfirm] = useState(false);
   const [resendLoading, setResendLoading] = useState(false);
   const [resendMessage, setResendMessage] = useState(null);
+  const [lastReminderAt, setLastReminderAt] = useState(null);
+  const [sendingReminder, setSendingReminder] = useState(false);
+  const [reminderMessage, setReminderMessage] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -218,13 +227,23 @@ export default function InvoiceDetailsPage() {
     }
   }, [id]);
 
+  const loadReminders = useCallback(async () => {
+    try {
+      const data = await fetchInvoiceReminders(id);
+      setLastReminderAt(data?.lastReminderAt ?? null);
+    } catch {
+      setLastReminderAt(null);
+    }
+  }, [id]);
+
   useEffect(() => {
     const timer = window.setTimeout(() => {
       load();
       loadAttachments();
+      loadReminders();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [load, loadAttachments]);
+  }, [load, loadAttachments, loadReminders]);
 
   const subtotal = useMemo(
     () => (invoice?.items || []).reduce((sum, item) => sum + toNumber(item.lineTotal), 0),
@@ -265,6 +284,25 @@ export default function InvoiceDetailsPage() {
     isSale &&
     can('invoices.send') &&
     ['sent', 'partially_paid', 'paid', 'overdue'].includes(status);
+  const canSendReminder =
+    isSale &&
+    ['sent', 'partially_paid', 'overdue'].includes(status) &&
+    toNumber(invoice.balance) > 0;
+
+  const handleSendReminder = async () => {
+    setSendingReminder(true);
+    setReminderMessage(null);
+    try {
+      const data = await sendManualInvoiceReminder(id);
+      setLastReminderAt(data?.lastReminderAt ?? new Date().toISOString());
+      setReminderMessage({ type: 'success', text: 'Rappel envoyé avec succès.' });
+      await load();
+    } catch (err) {
+      setReminderMessage({ type: 'error', text: describeApiError(err) });
+    } finally {
+      setSendingReminder(false);
+    }
+  };
 
   const handleAttachmentUpload = async (file) => {
     setAttachmentsError('');
@@ -416,6 +454,13 @@ export default function InvoiceDetailsPage() {
           <p className="mt-2 text-[13px] text-[#6B7280]">
             Émise le {formatDateFR(invoice.createdAt)} · Échéance : {formatDateFR(invoice.dueDate)}
           </p>
+          {/* Task 36: Date of the last reminder */}
+          <p className="mt-1 text-[13px] text-[#6B7280]">
+            Dernier rappel :{' '}
+            <span className="font-medium text-[#171717]">
+              {lastReminderAt ? formatDateTimeFR(lastReminderAt) : 'Aucun rappel envoyé'}
+            </span>
+          </p>
         </div>
         <div className="flex flex-wrap justify-end gap-2">
           {canEdit && (
@@ -448,6 +493,18 @@ export default function InvoiceDetailsPage() {
               <Send size={15} /> Resend by email
             </button>
           )}
+          {/* Task 10: Send-reminder button */}
+          {canSendReminder && (
+            <button
+              type="button"
+              onClick={handleSendReminder}
+              disabled={sendingReminder}
+              className="inline-flex items-center gap-2 rounded-[8px] border border-[#FCD34D] bg-[#FFFBEB] px-3 py-2 text-[13px] font-medium text-[#B45309] disabled:opacity-50"
+            >
+              {sendingReminder ? <Loader2 size={15} className="animate-spin" /> : <Bell size={15} />}
+              {sendingReminder ? 'Envoi…' : 'Envoyer un rappel'}
+            </button>
+          )}
           {canRequestVoid && (
             <button type="button" onClick={() => setVoidModal({ mode: 'request' })} className="rounded-[8px] border border-[#E57373] px-3 py-2 text-[13px] font-medium text-[#DC2626]">
               Demander l’annulation
@@ -460,6 +517,19 @@ export default function InvoiceDetailsPage() {
           )}
         </div>
       </div>
+
+      {reminderMessage && (
+        <div
+          role={reminderMessage.type === 'error' ? 'alert' : 'status'}
+          className={`rounded-[8px] border px-4 py-3 text-[13px] ${
+            reminderMessage.type === 'error'
+              ? 'border-[#E57373] bg-[#FDECEC] text-[#DC2626]'
+              : 'border-[#BFE4D5] bg-[#ECFDF3] text-[#15803D]'
+          }`}
+        >
+          {reminderMessage.text}
+        </div>
+      )}
 
       {resendMessage && (
         <div
