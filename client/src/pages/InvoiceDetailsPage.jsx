@@ -285,6 +285,7 @@ export default function InvoiceDetailsPage() {
     can('invoices.send') &&
     ['sent', 'partially_paid', 'paid', 'overdue'].includes(status);
   const canSendReminder =
+    can('reminders.send') &&
     isSale &&
     ['sent', 'partially_paid', 'overdue'].includes(status) &&
     toNumber(invoice.balance) > 0;
