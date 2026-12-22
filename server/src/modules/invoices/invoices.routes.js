@@ -23,7 +23,7 @@ invoicesRouter.post('/', requirePermission('invoices.create'), async (req, res, 
   }
 });
 
-invoicesRouter.post('/:id/reminder', requirePermission('invoices.read'), async (req, res, next) => {
+invoicesRouter.post('/:id/reminder', requirePermission('reminders.send'), async (req, res, next) => {
   try {
     const { id } = invoiceIdParamSchema.parse(req.params);
     const result = await invoicesService.sendReminder(req.user.company_id, id, req.user);
