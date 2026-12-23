@@ -43,6 +43,9 @@ function mapInvoiceRow(row) {
   };
 }
 
+/** Most invoices one CSV export can contain. */
+export const EXPORT_MAX_ROWS = 10000;
+
 const SORT_COLUMNS = {
   createdAt: 'i.issue_date',
   dueDate: 'i.due_date',
@@ -443,6 +446,39 @@ export const invoicesRepository = {
       [companyId]
     );
     return result.rowCount ?? 0;
+  },
+
+  /**
+   * Every invoice matching the list filters (no pagination), in the list's sort
+   * order: used by the CSV export. Capped at EXPORT_MAX_ROWS rows; `truncated`
+   * says when more invoices matched.
+   */
+  async listForExport(filters) {
+    const { whereClause, params } = buildInvoiceFilterWhereClause(filters);
+    const sortCol = SORT_COLUMNS[filters.sortBy] || 'i.issue_date';
+    const sortDir = filters.sortOrder === 'asc' ? 'ASC' : 'DESC';
+    const limitParam = `$${params.length + 1}`;
+
+    const rowsRes = await query(
+      `SELECT
+         i.id, i.number, i.supplier_reference, i.contact_id,
+         c.name AS contact_name, c.email AS contact_email,
+         i.direction, i.issue_date, i.due_date,
+         i.subtotal, i.tax_total, i.total, i.paid_amount, i.balance,
+         i.status, i.void_reason, i.is_archived
+       FROM invoices i
+       JOIN contacts c ON c.id = i.contact_id AND c.company_id = i.company_id
+       ${whereClause}
+       ORDER BY ${sortCol} ${sortDir}, i.created_at DESC
+       LIMIT ${limitParam}`,
+      [...params, EXPORT_MAX_ROWS + 1]
+    );
+
+    const rows = rowsRes.rows.map(mapInvoiceRow);
+    return {
+      data: rows.slice(0, EXPORT_MAX_ROWS),
+      truncated: rows.length > EXPORT_MAX_ROWS,
+    };
   },
 
   async list(filters) {

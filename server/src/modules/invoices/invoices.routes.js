@@ -13,6 +13,7 @@ import {
   resendInvoiceSchema,
 } from './invoices.schema.js';
 import { invoicesService } from './invoices.service.js';
+import { csvFilename, sendCsv } from '../../shared/csv.js';
 import { invoiceDraftRouter } from './invoices.draft.routes.js';
 import { attachmentsService } from '../attachments/attachments.service.js';
 import { uploadAttachmentFile } from '../attachments/attachments.upload.js';
@@ -112,25 +113,21 @@ invoicesRouter.get(
   }
 );
 
+// GET /api/invoices/export — CSV of every invoice matching the list's current
+// filters (status, type, search, dates, period, sort), not only the visible page.
 invoicesRouter.get(
   '/export',
   requirePermission('invoices.export'),
   async (req, res, next) => {
     try {
-      const filters = listInvoicesQuerySchema.parse({
-        ...req.query,
-        page: 1,
-        limit: 100,
-      });
-      const result = await invoicesService.listInvoices(req.user.company_id, filters);
-      const csv = invoicesService.buildCsvExport(result.data);
-
-      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-      res.setHeader(
-        'Content-Disposition',
-        `attachment; filename="factures-${new Date().toISOString().slice(0, 10)}.csv"`
+      const filters = listInvoicesQuerySchema.parse({ ...req.query, page: 1, limit: 100 });
+      const { csv, count, truncated } = await invoicesService.exportInvoicesCsv(
+        req.user.company_id,
+        filters
       );
-      res.send(csv);
+      res.setHeader('X-Export-Count', String(count));
+      res.setHeader('X-Export-Truncated', truncated ? 'true' : 'false');
+      sendCsv(res, csvFilename('factures'), csv);
     } catch (err) {
       next(err);
     }
