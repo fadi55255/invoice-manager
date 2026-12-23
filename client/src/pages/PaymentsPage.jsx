@@ -4,13 +4,9 @@ import { formatDZD } from '../utils/formatters';
 import { ApiError, getPaymentsOverview, getPayableInvoices, recordPayment } from '../api/paymentsApi';
 import { useAuth } from '../context/AuthContext';
 import PaymentHistory from '../components/PaymentHistory';
+import { PAYMENT_METHODS } from '../utils/paymentMethods';
 
-const METHODS = [
-  { value: 'cash', label: 'Cash' },
-  { value: 'bank_transfer', label: 'Bank transfer' },
-  { value: 'card', label: 'Card' },
-  { value: 'cheque', label: 'Cheque' },
-];
+const METHODS = PAYMENT_METHODS;
 
 const todayISO = () => {
   const date = new Date();
@@ -81,9 +77,9 @@ export default function PaymentsPage() {
         <>
           <div className="mb-6 grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-3">
             {[
-              ['Total', overview.total, 'text-[#171717]'],
-              ['Paid', overview.paid, 'text-[#16A34A]'],
-              ['Remaining', overview.remaining, 'text-[#D97706]'],
+              ['Total facturé', overview.total, 'text-[#171717]'],
+              ['Payé', overview.paid, 'text-[#3C9F91]'],
+              ['Reste à payer', overview.remaining, 'text-[#F28B65]'],
             ].map(([label, value, color]) => (
               <div key={label} className="min-w-0 rounded-[12px] border border-[#E5E7EB] bg-white p-5 shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
                 <p className="text-[13px] font-medium text-[#6B7280]">{label}</p>
@@ -106,7 +102,7 @@ export default function PaymentsPage() {
                     <th className="px-5 py-3">N° facture</th>
                     <th className="px-3 py-3 text-right">Total</th>
                     <th className="px-3 py-3 text-right">Payé</th>
-                    <th className="px-5 py-3 text-right">Remaining</th>
+                    <th className="px-5 py-3 text-right">Reste à payer</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F0F1F3]">
@@ -114,8 +110,8 @@ export default function PaymentsPage() {
                     <tr key={row.invoiceId} className="text-[13.5px] text-[#171717]">
                       <td className="px-5 py-3 font-semibold truncate">{row.invoiceNumber}</td>
                       <td className="px-3 py-3 text-right whitespace-nowrap">{formatDZD(row.total)}</td>
-                      <td className="px-3 py-3 text-right text-[#16A34A] whitespace-nowrap">{formatDZD(row.paid)}</td>
-                      <td className="px-5 py-3 text-right text-[#D97706] whitespace-nowrap">{formatDZD(row.remaining)}</td>
+                      <td className="px-3 py-3 text-right text-[#3C9F91] whitespace-nowrap">{formatDZD(row.paid)}</td>
+                      <td className="px-5 py-3 text-right text-[#F28B65] whitespace-nowrap">{formatDZD(row.remaining)}</td>
                     </tr>
                   ))}
                 </tbody>
