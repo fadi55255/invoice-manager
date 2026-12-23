@@ -2,9 +2,19 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
+const nodeEnv = process.env.NODE_ENV || 'development';
+const jwtSecret = process.env.JWT_SECRET || 'dev-insecure-secret-change-in-production';
+
+if (
+  nodeEnv === 'production' &&
+  (!process.env.JWT_SECRET || jwtSecret === 'dev-insecure-secret-change-in-production')
+) {
+  throw new Error('JWT_SECRET must be set to a private production secret.');
+}
+
 export const env = {
   port: Number(process.env.PORT || 4000),
-  nodeEnv: process.env.NODE_ENV || 'development',
+  nodeEnv,
   corsOrigin:
     process.env.CLIENT_URL ||
     process.env.CORS_ORIGIN ||
@@ -13,7 +23,7 @@ export const env = {
     process.env.DATABASE_URL ||
     'postgresql://postgres:postgres@localhost:5432/invoice_manager',
   databaseSsl: process.env.DATABASE_SSL === 'true',
-  jwtSecret: process.env.JWT_SECRET || 'dev-insecure-secret-change-in-production',
+  jwtSecret,
   devBypassAuth:
     process.env.DEV_BYPASS_AUTH === 'true' &&
     process.env.NODE_ENV !== 'production',

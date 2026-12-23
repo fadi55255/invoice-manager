@@ -211,7 +211,7 @@ function FieldError({ message }) {
 
 function Field({ label, required, error, className = '', children }) {
   return (
-    <label className={`block ${className}`}>
+    <label className={`block min-w-0 ${className}`}>
       <span className="block text-[12px] font-medium text-[#4B5563] mb-1.5">
         {label}
         {required && <span className="text-[#E5484D]"> *</span>}
@@ -363,7 +363,7 @@ function CreateInvoiceForm({ contacts, initialInvoice, defaultType = 'sales', on
   };
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="space-y-6">
+    <form onSubmit={handleSubmit} noValidate className="w-full min-w-0 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-center gap-3">
           <button
@@ -408,9 +408,9 @@ function CreateInvoiceForm({ contacts, initialInvoice, defaultType = 'sales', on
         </div>
       )}
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-        <div className="xl:col-span-8 space-y-4">
-          <div className="bg-white rounded-2xl border border-[#ECEEF2] p-5">
+      <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-12">
+        <div className="min-w-0 space-y-4 xl:col-span-8">
+          <div className="min-w-0 rounded-2xl border border-[#ECEEF2] bg-white p-5">
             <h2 className="text-[14px] font-semibold text-[#1A1D26] mb-4">Informations générales</h2>
 
             <div className="mb-4 inline-flex items-center bg-[#EFF1F5] p-1 rounded-xl">
@@ -431,7 +431,7 @@ function CreateInvoiceForm({ contacts, initialInvoice, defaultType = 'sales', on
               ))}
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-3">
               <Field
                 label={isPurchase ? 'Fournisseur' : 'Client'}
                 required
@@ -505,13 +505,13 @@ function CreateInvoiceForm({ contacts, initialInvoice, defaultType = 'sales', on
             </div>
           </div>
 
-          <div className="bg-white rounded-2xl border border-[#ECEEF2] overflow-hidden">
+          <div className="min-w-0 overflow-hidden rounded-2xl border border-[#ECEEF2] bg-white">
             <div className="px-5 pt-5 pb-3 flex items-center justify-between">
               <h2 className="text-[14px] font-semibold text-[#1A1D26]">Lignes de facture</h2>
               <span className="text-[12px] text-[#8C93A4]">{items.length} ligne(s)</span>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full table-fixed text-left border-collapse">
+            <div className="w-full max-w-full min-w-0 overflow-x-auto">
+              <table className="w-full min-w-[640px] table-fixed text-left border-collapse">
                 <thead>
                   <tr className="bg-[#FAFAFC] border-y border-[#F0F1F5] text-[12px] font-medium text-[#7A8194]">
                     <th className="py-3 px-5">Désignation</th>
@@ -616,8 +616,8 @@ function CreateInvoiceForm({ contacts, initialInvoice, defaultType = 'sales', on
           </div>
         </div>
 
-        <div className="xl:col-span-4">
-          <div className="xl:sticky xl:top-6 rounded-2xl bg-gradient-to-br from-[#7B6EF6] to-[#9C8DFC] p-5 text-white">
+        <div className="min-w-0 xl:col-span-4">
+          <div className="min-w-0 rounded-2xl bg-gradient-to-br from-[#7B6EF6] to-[#9C8DFC] p-5 text-white xl:sticky xl:top-6">
             <p className="text-[12.5px] font-medium text-white/85">Récapitulatif en direct</p>
             <dl className="mt-5 space-y-2.5 text-[13px]">
               <div className="flex justify-between">
@@ -824,10 +824,10 @@ export function InvoicesList({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="w-full min-w-0 space-y-6">
       <Toast message={toast} onClose={() => setToast('')} />
 
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-[22px] font-bold tracking-tight text-[#1A1D26]">Liste des factures</h1>
           <p className="text-[12.5px] text-[#8C93A4] mt-0.5">Factures de vente (INV-) et d’achat (PUR-).</p>
@@ -854,31 +854,31 @@ export function InvoicesList({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-12 gap-4">
-        <div className="xl:col-span-4 rounded-2xl bg-gradient-to-br from-[#7B6EF6] to-[#9C8DFC] p-5 text-white">
+      <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-12">
+        <div className="min-w-0 rounded-2xl bg-gradient-to-br from-[#7B6EF6] to-[#9C8DFC] p-5 text-white xl:col-span-4">
           <p className="text-[12.5px] text-white/85">Total à recevoir</p>
           <p className="mt-2 text-[26px] font-bold tabular-nums">{formatDZD(kpis.receivableTotal)}</p>
           <p className="mt-1 text-[12px] text-white/80 tabular-nums">Dont en retard : {formatDZD(kpis.overdueTotal)}</p>
         </div>
-        <div className="xl:col-span-3 rounded-2xl bg-white border border-[#ECEEF2] p-5">
+        <div className="min-w-0 rounded-2xl border border-[#ECEEF2] bg-white p-5 xl:col-span-3">
           <p className="text-[12.5px] text-[#4B5563]">Payées ce mois</p>
           <p className="mt-2 text-[24px] font-bold tabular-nums">{formatDZD(kpis.paidTotal)}</p>
           <MiniBarChart bars={[35, 65, 40, 80, 55, 100, 68, 38]} colorClass="bg-[#8275F5]" />
         </div>
-        <div className="xl:col-span-3 rounded-2xl bg-white border border-[#ECEEF2] p-5">
+        <div className="min-w-0 rounded-2xl border border-[#ECEEF2] bg-white p-5 xl:col-span-3">
           <p className="text-[12.5px] text-[#4B5563]">Partiellement payées</p>
           <p className="mt-2 text-[24px] font-bold tabular-nums">{formatDZD(kpis.partialTotal)}</p>
           <MiniBarChart bars={[38, 52, 74, 66, 86, 72, 95, 78]} colorClass="bg-[#23B5C6]" />
         </div>
-        <div className="xl:col-span-2 rounded-2xl bg-white border border-[#ECEEF2] p-5">
+        <div className="min-w-0 rounded-2xl border border-[#ECEEF2] bg-white p-5 xl:col-span-2">
           <p className="text-[12.5px] text-[#4B5563]">En retard</p>
           <p className="mt-2 text-[22px] font-bold tabular-nums">{formatDZD(kpis.overdueTotal)}</p>
           <MiniBarChart bars={[72, 42, 95, 58, 28, 78, 36, 88]} colorClass="bg-[#F07A57]" />
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl border border-[#ECEEF2] p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="w-full max-w-full min-w-0 space-y-3 rounded-2xl border border-[#ECEEF2] bg-white p-4">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
           <div className="inline-flex items-center bg-[#EFF1F5] p-1 rounded-xl">
             {Object.entries(DIRECTION_LABELS).map(([id, label]) => (
               <button
@@ -893,15 +893,15 @@ export function InvoicesList({
               </button>
             ))}
           </div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative">
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2.5">
+            <div className="relative w-full min-w-0 sm:w-auto">
               <Search className="w-4 h-4 text-[#6B7280] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchInput}
                 onChange={(e) => { setSearchInput(e.target.value); updateFilter({ q: e.target.value }); }}
                 placeholder="N°, réf. fournisseur, contact…"
-                className="pl-9 pr-3 py-2 bg-white border border-[#E6E8EE] rounded-xl text-[13px]"
+                className="w-full min-w-0 max-w-full rounded-xl border border-[#E6E8EE] bg-white py-2 pl-9 pr-3 text-[13px]"
               />
             </div>
             <select
@@ -926,14 +926,14 @@ export function InvoicesList({
           </div>
         </div>
 
-        <div className="pt-3 border-t border-[#F2F3F7] flex flex-wrap items-center gap-2.5 text-[12.5px]">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2.5 border-t border-[#F2F3F7] pt-3 text-[12.5px]">
           <Calendar className="w-3.5 h-3.5 text-[#7B6EF6]" />
-          <select value={dateField} onChange={(e) => updateFilter({ dateField: e.target.value })} className="bg-[#FAFAFC] border border-[#E6E8EE] rounded-xl px-2.5 py-1.5">
+          <select value={dateField} onChange={(e) => updateFilter({ dateField: e.target.value })} className="max-w-full rounded-xl border border-[#E6E8EE] bg-[#FAFAFC] px-2.5 py-1.5">
             <option value="issueDate">Date d&apos;émission</option>
             <option value="dueDate">Date d&apos;échéance</option>
           </select>
-          <input type="date" value={dateFrom} onChange={(e) => updateFilter({ dateFrom: e.target.value })} className="border border-[#E6E8EE] rounded-xl px-2.5 py-1.5" />
-          <input type="date" value={dateTo} onChange={(e) => updateFilter({ dateTo: e.target.value })} className="border border-[#E6E8EE] rounded-xl px-2.5 py-1.5" />
+          <input type="date" value={dateFrom} onChange={(e) => updateFilter({ dateFrom: e.target.value })} className="max-w-full rounded-xl border border-[#E6E8EE] px-2.5 py-1.5" />
+          <input type="date" value={dateTo} onChange={(e) => updateFilter({ dateTo: e.target.value })} className="max-w-full rounded-xl border border-[#E6E8EE] px-2.5 py-1.5" />
           {(directionFilter !== 'all' || statusFilter !== 'all' || dateFrom || dateTo || searchInput) && (
             <button type="button" onClick={handleResetFilters} className="inline-flex items-center gap-1 text-[#6B5CE7] font-medium ml-auto">
               <RotateCcw className="w-3.5 h-3.5" /> Réinitialiser
@@ -942,9 +942,9 @@ export function InvoicesList({
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl border border-[#ECEEF2] overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+      <div className="w-full max-w-full min-w-0 overflow-hidden rounded-2xl border border-[#ECEEF2] bg-white">
+        <div className="w-full max-w-full min-w-0 overflow-x-auto">
+          <table className="w-full min-w-[940px] text-left border-collapse">
             <thead>
               <tr className="bg-[#FAFAFC] border-b border-[#F0F1F5] text-[12px] font-medium text-[#7A8194]">
                 <th className="py-3.5 px-5">N° facture</th>

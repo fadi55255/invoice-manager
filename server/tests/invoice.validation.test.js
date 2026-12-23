@@ -23,9 +23,11 @@ test('rejects bad data with an error for each field', () => {
   });
 
   assert.equal(isValid, false);
-  for (const field of ['contactId', 'issueDate', 'items.0.description',
-    'items.0.quantity', 'items.0.unitPrice', 'items.0.taxRate']) {
+  for (const field of ['contactId', 'issueDate']) {
     assert.ok(errors[field], `missing error for ${field}`);
+  }
+  for (const field of ['description', 'quantity', 'unitPrice', 'taxRate']) {
+    assert.ok(errors.itemErrors?.[0]?.[field], `missing item error for ${field}`);
   }
 });
 

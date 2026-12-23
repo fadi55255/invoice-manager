@@ -414,7 +414,7 @@ export default function UsersPage() {
   ];
 
   return (
-    <div>
+    <div className="w-full min-w-0">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
         <div>
@@ -432,11 +432,11 @@ export default function UsersPage() {
       </div>
 
       {/* KPI cards */}
-      <div className="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="mt-6 grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-3">
         {stats.map(({ label, value, icon: Icon, tone }) => (
           <div
             key={label}
-            className="flex items-center gap-4 bg-white border border-[#E5E7EB] rounded-[12px] p-5 shadow-[0_1px_3px_rgba(0,0,0,0.05)]"
+            className="flex min-w-0 items-center gap-4 rounded-[12px] border border-[#E5E7EB] bg-white p-5 shadow-[0_1px_3px_rgba(0,0,0,0.05)]"
           >
             <div className={`w-10 h-10 rounded-[10px] flex items-center justify-center ${tone}`}>
               <Icon size={20} />
@@ -454,8 +454,8 @@ export default function UsersPage() {
       <Notice notice={notice} onClose={() => setNotice(null)} className="mt-5" />
 
       {/* Tabs + search */}
-      <div className="mt-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-        <div className="inline-flex items-center bg-[#EFF1F5] p-1 rounded-[10px] self-start overflow-x-auto max-w-full">
+      <div className="mt-6 flex min-w-0 flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="inline-flex max-w-full min-w-0 items-center self-start overflow-x-auto rounded-[10px] bg-[#EFF1F5] p-1">
           {TABS.map((t) => (
             <button
               key={t.id}
@@ -469,7 +469,7 @@ export default function UsersPage() {
             </button>
           ))}
         </div>
-        <div className="relative w-full lg:w-[260px]">
+        <div className="relative w-full min-w-0 lg:w-[260px]">
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#6B7280] pointer-events-none" />
           <input
             type="search"
@@ -483,7 +483,7 @@ export default function UsersPage() {
       </div>
 
       {/* Table */}
-      <div className="mt-4 bg-white border border-[#E5E7EB] rounded-[12px] shadow-[0_1px_3px_rgba(0,0,0,0.05)] overflow-hidden">
+      <div className="mt-4 w-full max-w-full min-w-0 overflow-hidden rounded-[12px] border border-[#E5E7EB] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
         {loading ? (
           <div className="p-8 flex items-center justify-center gap-2 text-[14px] text-[#6B7280]">
             <Loader2 size={16} className="animate-spin" />
@@ -498,7 +498,7 @@ export default function UsersPage() {
             />
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="w-full max-w-full min-w-0 overflow-x-auto">
             <table className="w-full min-w-[860px] text-left border-collapse">
               <thead>
                 <tr className="bg-[#F5F5F7] text-[12px] font-medium text-[#6B7280]">

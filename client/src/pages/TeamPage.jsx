@@ -106,7 +106,7 @@ export default function TeamPage() {
       ) : (
         <>
           {business && (
-            <div className="mt-6 flex items-center justify-between rounded-[12px] border border-[#E5E7EB] bg-white p-5">
+            <div className="mt-6 flex flex-col items-start justify-between gap-3 rounded-[12px] border border-[#E5E7EB] bg-white p-4 sm:flex-row sm:items-center sm:p-5">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-[10px] bg-[#EDECFC] text-[#897DF9] flex items-center justify-center">
                   <Building2 size={20} />
@@ -136,9 +136,9 @@ export default function TeamPage() {
                 {pendingMembers.length === 0 ? (
                   <div className="p-5"><EmptyState icon={UsersIcon} title="Aucune demande" description="Les nouvelles demandes d’adhésion apparaîtront ici." /></div>
                 ) : pendingMembers.map((member) => (
-                  <div key={member.id} className="flex items-center justify-between border-t border-[#E5E7EB] px-5 py-4 first:border-t-0">
+                  <div key={member.id} className="flex flex-col items-start justify-between gap-3 border-t border-[#E5E7EB] px-4 py-4 first:border-t-0 sm:flex-row sm:items-center sm:px-5">
                     <div><p className="text-[14px] font-medium">{member.username}</p><p className="text-[12px] text-[#6B7280]">{member.email}</p></div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <select id={`role-${member.id}`} defaultValue="viewer" className="h-[36px] rounded-[8px] border border-[#E5E7EB] px-2 text-[13px]" aria-label="Rôle">
                         <option value="admin">Admin</option><option value="accountant">Comptable</option><option value="viewer">Observateur</option>
                       </select>
@@ -154,9 +154,9 @@ export default function TeamPage() {
                 {activeMembers.length === 0 ? (
                   <div className="p-5"><EmptyState icon={UsersIcon} title="Aucun membre" description="Aucun membre actif dans cette entreprise." /></div>
                 ) : activeMembers.map((member) => (
-                  <div key={member.id} className="flex items-center justify-between border-t border-[#E5E7EB] px-5 py-4 first:border-t-0">
+                  <div key={member.id} className="flex flex-col items-start justify-between gap-3 border-t border-[#E5E7EB] px-4 py-4 first:border-t-0 sm:flex-row sm:items-center sm:px-5">
                     <div><p className="text-[14px] font-medium">{member.username}</p><p className="text-[12px] text-[#6B7280]">{member.email}</p></div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <select value={member.role || 'viewer'} onChange={(event) => updateRole(member, event.target.value)} className="h-[36px] rounded-[8px] border border-[#E5E7EB] px-2 text-[13px]">
                         <option value="admin">Admin</option><option value="accountant">Comptable</option><option value="viewer">Observateur</option>
                       </select>

@@ -1,11 +1,25 @@
 @import "tailwindcss";
 
 @layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    min-width: 0;
+  }
+
+  #root {
+    min-height: 100vh;
+  }
+
   body {
     font-family: 'Inter', Arial, sans-serif;
     background-color: #F5F5F7;
     color: #171717;
     margin: 0;
     -webkit-font-smoothing: antialiased;
+  }
+  .overflow-x-auto {
+    position: relative;
   }
 }

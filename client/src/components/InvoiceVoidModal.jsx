@@ -54,7 +54,7 @@ export default function InvoiceVoidModal({
 
   return createPortal(
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-      <div className="w-full max-w-lg rounded-[12px] border border-[#E5E7EB] bg-white shadow-xl">
+      <div className="max-h-[calc(100dvh-32px)] w-full max-w-lg overflow-y-auto rounded-[12px] border border-[#E5E7EB] bg-white shadow-xl">
         <div className="flex items-center justify-between border-b border-[#E5E7EB] px-6 py-4">
           <div>
             <p className="text-[12px] text-[#6B7280]">Facture {invoice?.number || ''}</p>
@@ -134,7 +134,7 @@ export default function InvoiceVoidModal({
           )}
         </form>
 
-        <div className="flex justify-end gap-2 border-t border-[#E5E7EB] px-6 py-4">
+        <div className="flex flex-col-reverse justify-end gap-2 border-t border-[#E5E7EB] px-4 py-4 sm:flex-row sm:px-6">
           <button type="button" onClick={onClose} className="rounded-[8px] border border-[#E5E7EB] px-4 py-2.5 text-[14px] font-medium text-[#374151] hover:bg-[#F5F5F7]">
             Annuler
           </button>

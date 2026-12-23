@@ -87,13 +87,13 @@ export default function DraftEditModal({ invoiceId, onClose, onSaved }) {
 
   return createPortal(
     <div className="fixed inset-0 z-[65] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-      <div className="flex max-h-[92vh] w-full max-w-4xl flex-col rounded-[12px] border border-[#E5E7EB] bg-white">
+      <div className="flex max-h-[92vh] w-full max-w-4xl min-w-0 flex-col rounded-[12px] border border-[#E5E7EB] bg-white">
         <div className="flex items-center justify-between border-b border-[#E5E7EB] px-6 py-4">
           <h2 className="text-[18px] font-semibold text-[#171717]">Modifier le brouillon {invoice?.number}</h2>
           <button type="button" onClick={onClose} aria-label="Fermer" className="rounded-[8px] border border-[#E5E7EB] p-2.5 text-[#6B7280] hover:bg-[#F5F5F7]"><X size={16} /></button>
         </div>
 
-        <div className="overflow-y-auto p-6">
+        <div className="min-w-0 overflow-y-auto p-6">
           {loading && <div className="flex items-center gap-2 text-[14px] text-[#6B7280]"><Loader2 size={16} className="animate-spin" /> Chargement…</div>}
           {!loading && !form && <p className="text-[14px] text-[#E57373]">{error || 'Facture introuvable.'}</p>}
 
@@ -102,8 +102,8 @@ export default function DraftEditModal({ invoiceId, onClose, onSaved }) {
           )}
 
           {form && invoice.status === 'draft' && (
-            <form id="draft-edit-form" onSubmit={save} className="space-y-6">
-              <div className="grid gap-4 sm:grid-cols-3">
+            <form id="draft-edit-form" onSubmit={save} className="min-w-0 space-y-6">
+              <div className="grid min-w-0 gap-4 sm:grid-cols-3">
                 <div>
                   <label className={LABEL} htmlFor="de-contact">Contact</label>
                   <select id="de-contact" className={INPUT} value={form.contactId} onChange={(e) => setField('contactId', e.target.value)}>
@@ -131,7 +131,7 @@ export default function DraftEditModal({ invoiceId, onClose, onSaved }) {
                     <Plus size={16} /> Ajouter une ligne
                   </button>
                 </div>
-                <div className="overflow-x-auto">
+                <div className="w-full max-w-full min-w-0 overflow-x-auto">
                   <table className="w-full min-w-[640px] text-left">
                     <thead>
                       <tr className="bg-[#F5F5F7] text-[12px] font-medium text-[#6B7280]">

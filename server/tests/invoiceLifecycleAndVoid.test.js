@@ -34,7 +34,7 @@ describe('invoice status transitions', () => {
 describe('void request validation', () => {
   it('rejects a missing or short void reason', () => {
     expect(voidRequestSchema.safeParse({}).success).toBe(false);
-    expect(voidRequestSchema.safeParse({ reason: 'court' }).success).toBe(false);
+    expect(voidRequestSchema.safeParse({ reason: 'cour' }).success).toBe(false);
   });
 
   it('accepts a reason with at least five characters', () => {

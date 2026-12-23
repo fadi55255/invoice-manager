@@ -83,12 +83,18 @@ export async function updateDraft(id, body, user) {
     );
 
     // line_total / line_tax are generated columns: do not insert them.
-    await client.query('DELETE FROM invoice_items WHERE invoice_id = $1', [id]);
+    await client.query(
+      `DELETE FROM invoice_items ii
+       WHERE ii.invoice_id = $1
+         AND EXISTS (SELECT 1 FROM invoices i WHERE i.id = ii.invoice_id AND i.company_id = $2)`,
+      [id, user.company_id]
+    );
     for (const [i, it] of body.items.entries()) {
       await client.query(
         `INSERT INTO invoice_items (invoice_id, description, quantity, unit_price, tax_rate, sort_order)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
-        [id, it.description, it.quantity, it.unitPrice, it.taxRate, i]
+         SELECT inv.id, $2, $3, $4, $5, $6
+         FROM invoices inv WHERE inv.id = $1 AND inv.company_id = $7`,
+        [id, it.description, it.quantity, it.unitPrice, it.taxRate, i, user.company_id]
       );
     }
 
@@ -124,8 +130,11 @@ export async function getDraftEditorData(id, companyId) {
 
   const items = await pool.query(
     `SELECT description, quantity, unit_price, tax_rate, line_total, line_tax
-       FROM invoice_items WHERE invoice_id = $1 ORDER BY sort_order, id`,
-    [id]
+       FROM invoice_items ii
+       JOIN invoices inv ON inv.id = ii.invoice_id
+       WHERE ii.invoice_id = $1 AND inv.company_id = $2
+       ORDER BY ii.sort_order, ii.id`,
+    [id, companyId]
   );
   const contacts = await pool.query(
     `SELECT id, name, type FROM contacts

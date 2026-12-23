@@ -97,7 +97,7 @@ export function ContactForm({ initialContact, onSave, onCancel, onArchive }) {
       <form
         onSubmit={handleSubmit}
         noValidate
-        className="max-w-[740px] bg-white rounded-2xl border border-[#ECEEF2] shadow-[0_1px_3px_rgba(16,24,40,0.03)] p-6 sm:p-7 space-y-5"
+        className="w-full max-w-[740px] bg-white rounded-2xl border border-[#ECEEF2] shadow-[0_1px_3px_rgba(16,24,40,0.03)] p-4 sm:p-7 space-y-5"
       >
         <div>
           <label className="block text-[12.5px] font-semibold text-[#2E3440] mb-2">
@@ -295,7 +295,7 @@ export function ContactForm({ initialContact, onSave, onCancel, onArchive }) {
             )}
           </div>
 
-          <div className="flex items-center justify-end gap-2.5">
+          <div className="flex flex-col-reverse items-stretch justify-end gap-2.5 sm:flex-row sm:items-center">
             <button
               type="button"
               onClick={onCancel}
