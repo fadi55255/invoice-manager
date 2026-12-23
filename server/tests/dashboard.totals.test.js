@@ -168,7 +168,10 @@ describe('Dashboard totals — API (GET /api/dashboard)', () => {
   });
 
   // The payments of the month are tested in dashboard.metrics.test.js.
-  beforeEach(() => mock.method(dashboardRepository, 'listPaymentsBetween', async () => []));
+  beforeEach(() => {
+    mock.method(dashboardRepository, 'listPaymentsBetween', async () => []);
+    mock.method(dashboardRepository, 'syncOverdueStatuses', async () => 0);
+  });
   afterEach(() => mock.restoreAll());
 
   after(async () => {
@@ -188,6 +191,22 @@ describe('Dashboard totals — API (GET /api/dashboard)', () => {
     assert.equal(totals.purchases.balance, sum(INVOICES.filter((i) => i.direction === 'achat' && isCounted(i)), 'balance'));
     assert.equal(totals.byStatus.overdue.total, sum(INVOICES.filter((i) => i.status === 'overdue'), 'total'));
     assert.ok(!Number.isNaN(Date.parse(res.body.data.generatedAt)));
+  });
+
+  it('refreshes overdue statuses of the company before reading the invoices', async () => {
+    const order = [];
+    dashboardRepository.syncOverdueStatuses.mock.mockImplementation(async (companyId) => {
+      order.push(`sync:${companyId}`);
+      return 1;
+    });
+    mock.method(dashboardRepository, 'listInvoices', async () => {
+      order.push('list');
+      return [];
+    });
+
+    await getDashboard('viewer');
+
+    assert.deepEqual(order, [`sync:${COMPANY_ID}`, 'list']);
   });
 
   it('only reads the invoices of the logged-in user company', async () => {

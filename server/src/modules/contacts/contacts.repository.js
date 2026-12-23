@@ -1,4 +1,5 @@
 import { query } from '../../config/pool.js';
+import { containsPattern } from '../../shared/sqlSearch.js';
 
 function mapRow(row) {
   return {
@@ -46,7 +47,7 @@ export const contactsRepository = {
     }
 
     if (filters.q) {
-      params.push(`%${filters.q}%`);
+      params.push(containsPattern(filters.q));
       const p = `$${params.length}`;
       conditions.push(
         `(c.name ILIKE ${p} OR c.email ILIKE ${p} OR c.phone ILIKE ${p} OR c.city ILIKE ${p} OR c.nif ILIKE ${p})`

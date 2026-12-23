@@ -4,7 +4,7 @@
  * The expected values are computed here, from the data, independently of
  * dashboard.calculations.js. Definitions: docs/design/DASHBOARD.md.
  */
-import { describe, it, before, after, afterEach, mock } from 'node:test';
+import { describe, it, before, after, beforeEach, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computeMetrics,
@@ -264,6 +264,7 @@ describe('Dashboard metrics — API (GET /api/dashboard)', () => {
     baseUrl = `http://127.0.0.1:${server.address().port}`;
   });
 
+  beforeEach(() => mock.method(dashboardRepository, 'syncOverdueStatuses', async () => 0));
   afterEach(() => mock.restoreAll());
 
   after(async () => {

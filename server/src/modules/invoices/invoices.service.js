@@ -8,6 +8,13 @@ import { generateInvoicePdf } from '../../shared/pdf/pdf.service.js';
 import { sendEmail, pdfAttachment } from '../../shared/email/email.service.js';
 import { buildInvoiceEmail } from '../../shared/email/email.templates.js';
 import { resendInvoiceSchema } from './invoices.schema.js';
+import { buildCsv, formatCsvAmount } from '../../shared/csv.js';
+
+/** "2026-12-23" -> "23/12/2026" (Excel in French reads it as a date). */
+export function formatCsvDate(isoDate) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(isoDate || ''));
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : '';
+}
 
 export const invoicesService = {
   async setInvoiceArchived(companyId, id, archived, user) {
@@ -167,42 +174,48 @@ export const invoicesService = {
     return Object.values(INVOICE_STATUS_METADATA);
   },
 
+  /** CSV of every invoice matching the list filters (same filters and sort as the list). */
+  async exportInvoicesCsv(companyId, filters) {
+    await invoicesRepository.syncOverdueStatuses(companyId);
+    const { data, truncated } = await invoicesRepository.listForExport({ ...filters, companyId });
+    return { csv: this.buildCsvExport(data), count: data.length, truncated };
+  },
+
   buildCsvExport(invoices) {
     const headers = [
       'N° facture',
+      'Type',
       'Réf. fournisseur',
       'Contact',
       'E-mail',
-      'Catégorie',
-      'Date de création',
+      'Date de facture',
       'Échéance',
-      'Total (DA)',
+      'Total HT (DA)',
+      'TVA (DA)',
+      'Total TTC (DA)',
       'Payé (DA)',
       'Solde (DA)',
       'Statut',
+      'Archivée',
     ];
 
     const rows = invoices.map((inv) => [
       inv.number,
+      inv.direction === 'achat' ? 'Achat' : 'Vente',
       inv.supplierReference || '',
       inv.contactName,
       inv.contactEmail,
-      inv.category === 'achat' ? 'Achat' : 'Vente',
-      inv.createdAt,
-      inv.dueDate,
-      Number(inv.total ?? 0).toFixed(2).replace('.', ','),
-      Number(inv.paidAmount ?? 0).toFixed(2).replace('.', ','),
-      Number(inv.balance ?? 0).toFixed(2).replace('.', ','),
+      formatCsvDate(inv.createdAt),
+      formatCsvDate(inv.dueDate),
+      formatCsvAmount(inv.subtotal),
+      formatCsvAmount(inv.taxTotal),
+      formatCsvAmount(inv.total),
+      formatCsvAmount(inv.paidAmount),
+      formatCsvAmount(inv.balance),
       inv.statusLabel,
+      inv.archived ? 'Oui' : 'Non',
     ]);
 
-    return (
-      '\uFEFF' +
-      [headers, ...rows]
-        .map((row) =>
-          row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(';')
-        )
-        .join('\n')
-    );
+    return buildCsv(headers, rows);
   },
 };

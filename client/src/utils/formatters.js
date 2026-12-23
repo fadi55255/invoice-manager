@@ -43,64 +43,6 @@ export const INVOICE_STATUS_LABELS = {
 };
 
 /**
- * Exports filtered invoices to a downloadable UTF-8 CSV file
- */
-export function exportInvoicesToCSV(invoices) {
-  const headers = [
-    'N° facture',
-    'Contact',
-    'E-mail',
-    'Catégorie',
-    'Date de création',
-    'Échéance',
-    'Total (DA)',
-    'Payé (DA)',
-    'Solde (DA)',
-    'Statut',
-  ];
-
-  const rows = invoices.map((inv) => {
-    const total = Number(inv.total ?? 0);
-    const paid = Number(inv.paidAmount ?? 0);
-    const balance =
-      inv.status === 'void'
-        ? 0
-        : inv.balance != null
-          ? Number(inv.balance)
-          : Math.max(0, total - paid);
-
-    return [
-      inv.number,
-      inv.contactName,
-      inv.contactEmail,
-      inv.category === 'achat' || inv.direction === 'achat' ? 'Achat' : 'Vente',
-      formatDateFR(inv.createdAt),
-      formatDateFR(inv.dueDate),
-      total.toFixed(2).replace('.', ','),
-      paid.toFixed(2).replace('.', ','),
-      balance.toFixed(2).replace('.', ','),
-      INVOICE_STATUS_LABELS[inv.status] || inv.status,
-    ];
-  });
-
-  const csvContent =
-    '\uFEFF' +
-    [headers, ...rows]
-      .map((row) =>
-        row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(';')
-      )
-      .join('\n');
-
-  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `factures-${new Date().toISOString().slice(0, 10)}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
-}
-
-/**
  * Formats an ISO timestamp as "06/12/2026 à 14:32" (local time), or a fallback.
  */
 export function formatDateTimeFR(isoDateTime, fallback = '—') {

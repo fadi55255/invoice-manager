@@ -36,6 +36,7 @@ export const PERMISSIONS = {
   'invoices.void': ADMIN,
 
   'payments.read': ALL,
+  'payments.export': ALL,
   'payments.record': STAFF,
   'reminders.send': STAFF,
 
