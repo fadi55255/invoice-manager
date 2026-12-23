@@ -1,5 +1,6 @@
 import { pool, query } from '../../config/pool.js';
 import { calculateBalance, calculatePaid, roundMoney, toCents, fromCents } from './payment.calculations.js';
+import { containsPattern } from '../../shared/sqlSearch.js';
 
 
 /** Most payments one CSV export can contain. */
@@ -31,11 +32,10 @@ export function buildPaymentFilterWhereClause(filters) {
     conditions.push(`i.direction = $${params.length}`);
   }
   if (filters.q) {
-    // Escape LIKE wildcards so "%" or "_" typed by the user are searched literally.
-    params.push(`%${filters.q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`);
+    params.push(containsPattern(filters.q));
     const ph = `$${params.length}`;
     conditions.push(
-      `(i.number ILIKE ${ph} ESCAPE '\\' OR c.name ILIKE ${ph} ESCAPE '\\' OR p.reference ILIKE ${ph} ESCAPE '\\')`
+      `(i.number ILIKE ${ph} OR c.name ILIKE ${ph} OR p.reference ILIKE ${ph})`
     );
   }
   return { whereClause: `WHERE ${conditions.join(' AND ')}`, params };

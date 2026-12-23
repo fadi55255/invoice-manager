@@ -2,6 +2,7 @@ import { pool, query } from '../../config/pool.js';
 import { nextInvoiceNumber } from './invoice.numbering.js';
 import { INVOICE_STATUS_METADATA, assertCanTransition } from '../../shared/invoiceStatuses.js';
 import { AppError } from '../../shared/errors.js';
+import { containsPattern } from '../../shared/sqlSearch.js';
 
 function toIsoDate(val) {
   if (val instanceof Date) {
@@ -79,7 +80,7 @@ export function buildInvoiceFilterWhereClause(filters) {
   }
 
   if (filters.q) {
-    params.push(`%${filters.q}%`);
+    params.push(containsPattern(filters.q));
     const p = `$${params.length}`;
     conditions.push(
       `(i.number ILIKE ${p} OR COALESCE(i.supplier_reference, '') ILIKE ${p} OR c.name ILIKE ${p} OR c.email ILIKE ${p})`

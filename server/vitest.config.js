@@ -12,6 +12,7 @@ const nodeTestFiles = [
   'tests/invoices.export.test.js',
   'tests/payments.export.test.js',
   'tests/reminders.manual-log.test.js',
+  'tests/search.escaping.test.js',
   'tests/profile.isolation.test.js',
   'tests/profile.test.js',
   'tests/purchase-invoices.test.js',
