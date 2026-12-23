@@ -91,9 +91,9 @@ export async function createManualReminderLog({
        0,
        CURRENT_DATE,
        $4,
-       $5,
+       $5::varchar,
        $6,
-       CASE WHEN $5 = 'sent' THEN NOW() ELSE NULL END
+       CASE WHEN $5::varchar = 'sent' THEN NOW() ELSE NULL END
      )
      RETURNING
        id,
