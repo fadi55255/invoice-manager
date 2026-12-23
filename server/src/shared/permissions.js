@@ -43,6 +43,7 @@ export const PERMISSIONS = {
 
   // Payments & reminders
   'payments.read': ALL,
+  'payments.export': ALL,
   'payments.record': STAFF,
   'reminders.send': STAFF,
 

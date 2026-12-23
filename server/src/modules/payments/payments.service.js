@@ -1,10 +1,54 @@
 import { AppError } from '../../shared/errors.js';
 import { logActivity } from '../activity-logs/activityLog.js';
 import { roundMoney, toCents, PAYMENT_METHODS } from './payment.calculations.js';
-import { recordPaymentSchema } from './payments.schema.js';
+import { PAYMENT_METHOD_LABELS, recordPaymentSchema } from './payments.schema.js';
+import { buildCsv, formatCsvAmount } from '../../shared/csv.js';
 import { paymentsRepository } from './payments.repository.js';
 
+/** "2026-12-23" -> "23/12/2026" */
+function frenchDate(isoDate) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(isoDate || ''));
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : '';
+}
+
+export function buildPaymentsCsv(payments) {
+  const headers = [
+    'Date du paiement',
+    'N° facture',
+    'Type',
+    'Contact',
+    'Montant (DA)',
+    'Mode de paiement',
+    'Référence',
+    'Notes',
+    'Enregistré par',
+  ];
+  const rows = payments.map((p) => [
+    frenchDate(p.paymentDate),
+    p.invoiceNumber,
+    p.direction === 'achat' ? 'Paiement fournisseur' : 'Paiement client',
+    p.contactName,
+    formatCsvAmount(p.amount),
+    PAYMENT_METHOD_LABELS[p.method] || p.method,
+    p.reference,
+    p.notes,
+    p.recordedBy || '',
+  ]);
+  return buildCsv(headers, rows);
+}
+
 export const paymentsService = {
+  /** Payment history of the company (filters: dates, method, type, search). */
+  async listPayments(companyId, filters) {
+    return paymentsRepository.listPayments({ ...filters, companyId });
+  },
+
+  /** CSV of every payment matching the filters. */
+  async exportPaymentsCsv(companyId, filters) {
+    const { data, truncated } = await paymentsRepository.listPaymentsForExport({ ...filters, companyId });
+    return { csv: buildPaymentsCsv(data), count: data.length, truncated };
+  },
+
   async recordPayment(body, user) {
     const parsed = recordPaymentSchema.parse(body);
     const amount = roundMoney(parsed.amount);
