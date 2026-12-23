@@ -1,10 +1,10 @@
 /**
  * Small helpers shared by the end-to-end scripts in this folder.
- * They talk to a RUNNING server over HTTP (default http://localhost:5000/api,
+ * They talk to a RUNNING server over HTTP (default http://localhost:4000/api,
  * change it with E2E_API_URL). Every run registers new companies with unique
  * e-mails, so it never touches existing data.
  */
-export const API = (process.env.E2E_API_URL || 'http://localhost:5000/api').replace(/\/$/, '');
+export const API = (process.env.E2E_API_URL || 'http://localhost:4000/api').replace(/\/$/, '');
 export const stamp = Date.now();
 
 let failures = 0;
