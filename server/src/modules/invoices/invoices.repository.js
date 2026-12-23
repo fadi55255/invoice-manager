@@ -1,6 +1,7 @@
 import { pool, query } from '../../config/pool.js';
 import { nextInvoiceNumber } from './invoice.numbering.js';
-import { INVOICE_STATUS_METADATA } from '../../shared/invoiceStatuses.js';
+import { INVOICE_STATUS_METADATA, assertCanTransition } from '../../shared/invoiceStatuses.js';
+import { AppError } from '../../shared/errors.js';
 
 function toIsoDate(val) {
   if (val instanceof Date) {
@@ -8,6 +9,11 @@ function toIsoDate(val) {
     return `${val.getFullYear()}-${pad(val.getMonth() + 1)}-${pad(val.getDate())}`;
   }
   return String(val).slice(0, 10);
+}
+
+function toTimestampIso(val) {
+  if (val instanceof Date) return val.toISOString();
+  return val ? String(val) : null;
 }
 
 function mapInvoiceRow(row) {
@@ -22,6 +28,7 @@ function mapInvoiceRow(row) {
     direction: row.direction,
     directionTag: isPurchase ? 'PURCHASE' : 'SALES',
     remindersAllowed: !isPurchase,
+    archived: Boolean(row.is_archived),
     category: row.direction,
     createdAt: toIsoDate(row.issue_date),
     dueDate: toIsoDate(row.due_date),
@@ -105,6 +112,262 @@ export function buildInvoiceFilterWhereClause(filters) {
 }
 
 export const invoicesRepository = {
+  async setArchived(companyId, id, archived) {
+    const result = await query(
+      `UPDATE invoices
+       SET is_archived = $1
+       WHERE company_id = $2 AND id = $3
+       RETURNING id`,
+      [archived, companyId, id]
+    );
+    if (!result.rows[0]) throw new AppError(404, 'Facture introuvable.', 'INVOICE_NOT_FOUND');
+  },
+
+  async requestVoid(companyId, id, userId, reason) {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await client.query(
+        `SELECT status, void_status
+         FROM invoices
+         WHERE id = $1 AND company_id = $2
+         FOR UPDATE`,
+        [id, companyId]
+      );
+      if (result.rowCount === 0) {
+        await client.query('ROLLBACK');
+        throw new AppError(404, 'Facture introuvable.', 'INVOICE_NOT_FOUND');
+      }
+
+      const invoice = result.rows[0];
+      if (invoice.status === 'void' || invoice.status === 'paid') {
+        await client.query('ROLLBACK');
+        throw new AppError(
+          400,
+          'Une facture payÃ©e ou annulÃ©e ne peut pas Ãªtre annulÃ©e.',
+          'INVOICE_CANNOT_BE_VOIDED'
+        );
+      }
+      if (invoice.void_status === 'pending') {
+        await client.query('ROLLBACK');
+        throw new AppError(
+          409,
+          'Une demande dâ€™annulation est dÃ©jÃ  en attente.',
+          'VOID_REQUEST_PENDING'
+        );
+      }
+
+      await client.query(
+        `UPDATE invoices
+         SET void_status = 'pending',
+             void_reason = $1,
+             void_requested_by = $2,
+             void_requested_at = NOW(),
+             void_rejection_reason = NULL,
+             updated_by = $2,
+             updated_at = NOW()
+         WHERE id = $3 AND company_id = $4`,
+        [reason, userId, id, companyId]
+      );
+      await client.query('COMMIT');
+      return { id };
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  },
+
+  async approveVoid(companyId, id, userId, reason) {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await client.query(
+        `SELECT status, void_status, void_reason
+         FROM invoices
+         WHERE id = $1 AND company_id = $2
+         FOR UPDATE`,
+        [id, companyId]
+      );
+      if (result.rowCount === 0) {
+        await client.query('ROLLBACK');
+        throw new AppError(404, 'Facture introuvable.', 'INVOICE_NOT_FOUND');
+      }
+
+      const invoice = result.rows[0];
+      if (invoice.status === 'void' || invoice.status === 'paid') {
+        await client.query('ROLLBACK');
+        throw new AppError(
+          400,
+          'Une facture payÃ©e ou annulÃ©e ne peut pas Ãªtre annulÃ©e.',
+          'INVOICE_CANNOT_BE_VOIDED'
+        );
+      }
+
+      const finalReason =
+        invoice.void_status === 'pending' ? invoice.void_reason : reason?.trim();
+      if (!finalReason) {
+        await client.query('ROLLBACK');
+        throw new AppError(
+          400,
+          'Un motif dâ€™annulation est obligatoire.',
+          'VOID_REASON_REQUIRED'
+        );
+      }
+
+      assertCanTransition(invoice.status, 'void');
+      await client.query(
+        `UPDATE invoices
+         SET status = 'void',
+             void_status = 'approved',
+             void_reason = $1,
+             void_approved_by = $2,
+             void_approved_at = NOW(),
+             voided_at = NOW(),
+             updated_by = $2,
+             updated_at = NOW()
+         WHERE id = $3 AND company_id = $4`,
+        [finalReason, userId, id, companyId]
+      );
+      await client.query('COMMIT');
+      return { id };
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  },
+
+  async rejectVoid(companyId, id, userId, rejectionReason) {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await client.query(
+        `SELECT status, void_status
+         FROM invoices
+         WHERE id = $1 AND company_id = $2
+         FOR UPDATE`,
+        [id, companyId]
+      );
+      if (result.rowCount === 0) {
+        await client.query('ROLLBACK');
+        throw new AppError(404, 'Facture introuvable.', 'INVOICE_NOT_FOUND');
+      }
+      if (result.rows[0].void_status !== 'pending') {
+        await client.query('ROLLBACK');
+        throw new AppError(
+          409,
+          'Aucune demande dâ€™annulation en attente pour cette facture.',
+          'VOID_REQUEST_NOT_PENDING'
+        );
+      }
+
+      await client.query(
+        `UPDATE invoices
+         SET void_status = 'rejected',
+             void_rejection_reason = $1,
+             void_approved_by = $2,
+             void_approved_at = NOW(),
+             updated_by = $2,
+             updated_at = NOW()
+         WHERE id = $3 AND company_id = $4`,
+        [rejectionReason?.trim() || null, userId, id, companyId]
+      );
+      await client.query('COMMIT');
+      return { id };
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  },
+
+  async sendInvoice(companyId, id, userId, deliver) {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await client.query(
+        `SELECT i.id, i.number, i.direction, i.status, i.void_status,
+                i.issue_date, i.due_date, i.total,
+                i.due_date < CURRENT_DATE AS is_overdue, i.balance > 0 AS has_balance,
+                c.name AS contact_name, c.email AS contact_email
+         FROM invoices i
+         JOIN contacts c ON c.id = i.contact_id
+         WHERE i.id = $1 AND i.company_id = $2
+         FOR UPDATE OF i`,
+        [id, companyId]
+      );
+      if (result.rowCount === 0) {
+        await client.query('ROLLBACK');
+        return { kind: 'not_found' };
+      }
+
+      const invoice = result.rows[0];
+      if (invoice.direction !== 'vente') {
+        await client.query('ROLLBACK');
+        return { kind: 'not_sales' };
+      }
+      if (invoice.status === 'void') {
+        await client.query('ROLLBACK');
+        return { kind: 'void' };
+      }
+      if (invoice.void_status === 'pending') {
+        await client.query('ROLLBACK');
+        return { kind: 'pending' };
+      }
+      if (invoice.status !== 'draft') {
+        await client.query('ROLLBACK');
+        return { kind: 'status', status: invoice.status };
+      }
+
+      const email = String(invoice.contact_email || '').trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        await client.query('ROLLBACK');
+        return { kind: 'invalid_email' };
+      }
+
+      // Drafts are never overdue. Mark as sent first; the overdue job can
+      // transition it after issuance when its due date has already passed.
+      const nextStatus = 'sent';
+      assertCanTransition(invoice.status, nextStatus);
+
+      if (deliver) {
+        await deliver({
+          number: invoice.number,
+          customerName: invoice.contact_name,
+          customerEmail: email,
+          issueDate: toIsoDate(invoice.issue_date),
+          dueDate: toIsoDate(invoice.due_date),
+          total: Number(invoice.total),
+        });
+      }
+
+      const updateResult = await client.query(
+        `UPDATE invoices
+         SET status = $1, sent_at = NOW(), updated_by = $2, updated_at = NOW()
+         WHERE id = $3 AND company_id = $4 AND status = 'draft'
+         RETURNING id, number, status, sent_at`,
+        [nextStatus, userId, id, companyId]
+      );
+
+      await client.query('COMMIT');
+      return {
+        kind: 'sent',
+        invoice: updateResult.rows[0],
+        to: email,
+        total: Number(invoice.total),
+      };
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  },
+
   async createDraft(companyId, data, userId) {
     const client = await pool.connect();
     try {
@@ -167,7 +430,7 @@ export const invoicesRepository = {
     }
   },
 
-  // Marks unpaid ('sent') and partially paid ('partially_paid') invoices — both sales and purchases —
+  // Marks unpaid ('sent') and partially paid ('partially_paid') invoices â€” both sales and purchases â€”
   // as 'overdue' once due_date < CURRENT_DATE and balance > 0.
   async syncOverdueStatuses(companyId) {
     const result = await query(
@@ -219,7 +482,8 @@ export const invoicesRepository = {
          i.paid_amount,
          i.balance,
          i.status,
-         i.void_reason
+         i.void_reason,
+         i.is_archived
        FROM invoices i
        JOIN contacts c ON c.id = i.contact_id
        ${whereClause}
@@ -279,33 +543,112 @@ export const invoicesRepository = {
       `SELECT
          i.id, i.number, i.supplier_reference, i.contact_id, c.name AS contact_name, c.email AS contact_email,
          i.direction, i.issue_date, i.due_date, i.subtotal, i.tax_total, i.total,
-         i.paid_amount, i.balance, i.status, i.void_reason
+         i.paid_amount, i.balance, i.status, i.void_reason, i.is_archived,
+         i.sent_at, i.void_status, i.void_requested_by, i.void_requested_at,
+         i.void_approved_by, i.void_approved_at, i.void_rejection_reason, i.voided_at,
+         i.created_by, i.updated_by, i.created_at, i.updated_at,
+         c.id AS contact_id_full, c.type AS contact_type, c.name AS contact_full_name,
+         c.email AS contact_full_email, c.phone AS contact_phone, c.nif AS contact_nif,
+         c.address AS contact_address, c.city AS contact_city, c.postal_code AS contact_postal_code,
+         co.id AS company_id_full, co.name AS company_name, co.identifier AS company_identifier,
+         co.address AS company_address, co.city AS company_city, co.postal_code AS company_postal_code,
+         co.country AS company_country, co.phone AS company_phone, co.email AS company_email,
+         co.tax_id AS company_tax_id, co.logo_url AS company_logo_url,
+         vr.username AS void_requested_by_username, vr.email AS void_requested_by_email,
+         va.username AS void_approved_by_username, va.email AS void_approved_by_email,
+         cb.username AS created_by_username, cb.email AS created_by_email
        FROM invoices i
        JOIN contacts c ON c.id = i.contact_id
+       JOIN companies co ON co.id = i.company_id
+       LEFT JOIN users vr ON vr.id = i.void_requested_by AND vr.company_id = i.company_id
+       LEFT JOIN users va ON va.id = i.void_approved_by AND va.company_id = i.company_id
+       LEFT JOIN users cb ON cb.id = i.created_by AND cb.company_id = i.company_id
        WHERE i.id = $1 AND i.company_id = $2`,
       [id, companyId]
     );
     if (!invRes.rows[0]) return null;
 
-    const [itemsRes, paymentsRes] = await Promise.all([
+    const [itemsRes, paymentsRes, activityRes] = await Promise.all([
       query(
-        `SELECT id, description, quantity, unit_price, tax_rate, line_total, line_tax
-         FROM invoice_items
-         WHERE invoice_id = $1
-         ORDER BY sort_order ASC`,
-        [id]
+        `SELECT ii.id, ii.description, ii.quantity, ii.unit_price, ii.tax_rate, ii.line_total, ii.line_tax
+         FROM invoice_items ii
+         JOIN invoices i ON i.id = ii.invoice_id
+         WHERE ii.invoice_id = $1 AND i.company_id = $2
+         ORDER BY ii.sort_order ASC, ii.id ASC`,
+        [id, companyId]
       ),
       query(
         `SELECT id, amount, payment_date, method, reference, notes, created_at
          FROM payments
-         WHERE invoice_id = $1
+         WHERE invoice_id = $1 AND company_id = $2
          ORDER BY payment_date DESC, created_at DESC`,
-        [id]
+        [id, companyId]
+      ),
+      query(
+        `SELECT id, action, actor_id, actor_email, actor_role, metadata, created_at
+         FROM activity_logs
+         WHERE company_id = $1 AND entity_type = 'invoice' AND entity_id = $2
+         ORDER BY created_at DESC`,
+        [companyId, id]
       ),
     ]);
 
+    const row = invRes.rows[0];
     return {
-      ...mapInvoiceRow(invRes.rows[0]),
+      ...mapInvoiceRow(row),
+      sentAt: toTimestampIso(row.sent_at),
+      voidStatus: row.void_status || 'none',
+      voidRequestedBy: row.void_requested_by,
+      voidRequestedAt: toTimestampIso(row.void_requested_at),
+      voidRequestedByUser: row.void_requested_by ? {
+        id: row.void_requested_by,
+        username: row.void_requested_by_username,
+        email: row.void_requested_by_email,
+      } : null,
+      voidApprovedBy: row.void_approved_by,
+      voidApprovedAt: toTimestampIso(row.void_approved_at),
+      voidApprovedByUser: row.void_approved_by ? {
+        id: row.void_approved_by,
+        username: row.void_approved_by_username,
+        email: row.void_approved_by_email,
+      } : null,
+      voidRejectionReason: row.void_rejection_reason,
+      voidedAt: toTimestampIso(row.voided_at),
+      createdBy: row.created_by,
+      createdAt: toTimestampIso(row.created_at) || toIsoDate(row.issue_date),
+      updatedBy: row.updated_by,
+      updatedAt: toTimestampIso(row.updated_at),
+      createdByUser: row.created_by ? {
+        id: row.created_by,
+        username: row.created_by_username,
+        email: row.created_by_email,
+      } : null,
+      contact: {
+        id: row.contact_id_full,
+        type: row.contact_type,
+        name: row.contact_full_name,
+        email: row.contact_full_email,
+        phone: row.contact_phone,
+        nif: row.contact_nif,
+        address: row.contact_address,
+        city: row.contact_city,
+        postalCode: row.contact_postal_code,
+      },
+      issueDate: toIsoDate(row.issue_date),
+      company: {
+        id: row.company_id_full,
+        name: row.company_name,
+        identifier: row.company_identifier,
+        address: row.company_address,
+        city: row.company_city,
+        postalCode: row.company_postal_code,
+        country: row.company_country,
+        phone: row.company_phone,
+        email: row.company_email,
+        taxId: row.company_tax_id,
+        nif: row.company_tax_id,
+        logoUrl: row.company_logo_url,
+      },
       items: itemsRes.rows.map((r) => ({
         id: r.id,
         description: r.description,
@@ -322,6 +665,15 @@ export const invoicesRepository = {
         method: p.method,
         reference: p.reference,
         notes: p.notes,
+      })),
+      activity_logs: activityRes.rows.map((a) => ({
+        id: a.id,
+        action: a.action,
+        actorId: a.actor_id,
+        actorEmail: a.actor_email,
+        actorRole: a.actor_role,
+        metadata: a.metadata,
+        createdAt: a.created_at,
       })),
     };
   },

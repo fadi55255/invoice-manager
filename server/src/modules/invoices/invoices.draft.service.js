@@ -65,8 +65,8 @@ export async function updateDraft(id, body, user) {
 
     if (body.contactId) {
       const c = await client.query(
-        'SELECT 1 FROM contacts WHERE id = $1 AND is_archived = false AND company_id = $2',
-        [contactId, user.company_id]
+        'SELECT 1 FROM contacts WHERE id = $1 AND is_archived = false AND company_id = $2 AND type = $3',
+        [contactId, user.company_id, current.direction === 'achat' ? 'fournisseur' : 'client']
       );
       if (!c.rowCount) throw new AppError(400, 'Contact introuvable ou archivé.', 'INVALID_CONTACT');
     }

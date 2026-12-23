@@ -105,6 +105,14 @@ export function updateDraftInvoice(id, payload) {
   });
 }
 
+export function archiveInvoice(id) {
+  return invoiceRequest(`/invoices/${id}/archive`, { method: 'PATCH' });
+}
+
+export function restoreInvoice(id) {
+  return invoiceRequest(`/invoices/${id}/restore`, { method: 'PATCH' });
+}
+
 function getApiBase() {
   const configured = import.meta.env.VITE_API_URL?.replace(/\/$/, '');
   return configured

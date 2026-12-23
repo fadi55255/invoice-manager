@@ -31,6 +31,10 @@ export function buildInvoicePdf({ company, invoice, items }) {
     doc.text(`Date d'émission : ${date(invoice.issue_date)}`, 345, 97, { width: 200, align: 'right' });
     doc.text(`Échéance : ${date(invoice.due_date)}`, 345, 112, { width: 200, align: 'right' });
     doc.text(`Statut : ${STATUS_FR[invoice.status] || invoice.status}`, 345, 127, { width: 200, align: 'right' });
+    if (invoice.status === 'draft') {
+      doc.font('Helvetica-Bold').fontSize(12).fillColor('#B91C1C')
+        .text('BROUILLON', 345, 140, { width: 200, align: 'right' });
+    }
 
     // ---- Bill to
     doc.moveTo(50, 155).lineTo(545, 155).strokeColor(BORDER).stroke();
