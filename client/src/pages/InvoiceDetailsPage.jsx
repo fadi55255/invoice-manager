@@ -109,9 +109,9 @@ function describeAttachmentError(error) {
 
 function DetailRow({ label, value }) {
   return (
-    <div className="flex items-start justify-between gap-4 text-[13px]">
-      <dt className="text-[#6B7280]">{label}</dt>
-      <dd className="text-right font-medium text-[#171717]">{value || '—'}</dd>
+    <div className="flex min-w-0 items-start justify-between gap-3 text-[13px] sm:gap-4">
+      <dt className="shrink-0 text-[#6B7280]">{label}</dt>
+      <dd className="min-w-0 break-words text-right font-medium text-[#171717]">{value || '—'}</dd>
     </div>
   );
 }
@@ -157,7 +157,7 @@ function PaymentModal({ invoice, onClose, onSaved }) {
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-      <div className="w-full max-w-md rounded-[12px] border border-[#E5E7EB] bg-white shadow-xl">
+      <div className="max-h-[calc(100dvh-32px)] w-full max-w-md overflow-y-auto rounded-[12px] border border-[#E5E7EB] bg-white shadow-xl">
         <div className="flex items-center justify-between border-b border-[#E5E7EB] px-5 py-4">
           <h2 className="text-[17px] font-semibold text-[#171717]">Enregistrer un paiement</h2>
           <button type="button" onClick={onClose} aria-label="Fermer" className="rounded-[8px] p-2 text-[#6B7280] hover:bg-[#F5F5F7]">
@@ -165,7 +165,7 @@ function PaymentModal({ invoice, onClose, onSaved }) {
           </button>
         </div>
         <form onSubmit={submit} className="space-y-4 px-5 py-5">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
             <div>
               <label className="mb-1 block text-[13px] font-medium">Montant (DA)</label>
               <input type="number" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className="h-10 w-full rounded-[8px] border border-[#E5E7EB] px-3" required />
@@ -192,7 +192,7 @@ function PaymentModal({ invoice, onClose, onSaved }) {
             <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} className="w-full rounded-[8px] border border-[#E5E7EB] px-3 py-2" />
           </div>
           {error && <p className="rounded-[8px] border border-[#E57373] bg-[#FDECEC] px-3 py-2 text-[13px] text-[#DC2626]">{error}</p>}
-          <div className="flex justify-end gap-2 border-t border-[#E5E7EB] pt-4">
+          <div className="flex flex-col-reverse justify-end gap-2 border-t border-[#E5E7EB] pt-4 min-[420px]:flex-row">
             <button type="button" onClick={onClose} className="rounded-[8px] border border-[#E5E7EB] px-4 py-2 text-[13px]">Annuler</button>
             <button type="submit" disabled={saving} className="inline-flex items-center gap-2 rounded-[8px] bg-[#897DF9] px-4 py-2 text-[13px] font-medium text-white disabled:opacity-50">
               {saving ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />}
@@ -471,7 +471,7 @@ export default function InvoiceDetailsPage() {
     ACTIVITY_LABELS[action] || action.replaceAll('_', ' ');
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5 overflow-x-hidden">
+    <div className="mx-auto w-full min-w-0 max-w-6xl space-y-5">
       <button type="button" onClick={() => navigate('/invoices')} className="inline-flex items-center gap-2 text-[13px] font-medium text-[#6B7280] hover:text-[#171717]">
         <ArrowLeft size={16} />
         Retour aux factures
@@ -484,7 +484,7 @@ export default function InvoiceDetailsPage() {
       <div className="flex flex-wrap items-start justify-between gap-4 rounded-[12px] border border-[#E5E7EB] bg-white p-5 shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-[22px] font-semibold text-[#171717]">{invoice.number}</h1>
+            <h1 className="break-all text-[22px] font-semibold text-[#171717]">{invoice.number}</h1>
             <span className="rounded-md bg-[#F1F3F6] px-2 py-1 text-xs font-medium text-[#4B5563]">
               {isSale ? 'Vente' : 'Achat'}
             </span>
@@ -626,8 +626,8 @@ export default function InvoiceDetailsPage() {
         </div>
       )}
 
-      <div className="grid gap-5 lg:grid-cols-2">
-        <section className="rounded-[12px] border border-[#E5E7EB] bg-white p-5">
+      <div className="grid min-w-0 gap-5 lg:grid-cols-2">
+        <section className="min-w-0 rounded-[12px] border border-[#E5E7EB] bg-white p-5">
           <h2 className="mb-4 text-[15px] font-semibold">Émetteur</h2>
           <dl className="space-y-2">
             <DetailRow label="Entreprise" value={invoice.company?.name} />
@@ -638,7 +638,7 @@ export default function InvoiceDetailsPage() {
             <DetailRow label="NIF / RC" value={invoice.company?.nif || invoice.company?.taxId} />
           </dl>
         </section>
-        <section className="rounded-[12px] border border-[#E5E7EB] bg-white p-5">
+        <section className="min-w-0 rounded-[12px] border border-[#E5E7EB] bg-white p-5">
           <h2 className="mb-4 text-[15px] font-semibold">{isSale ? 'Client' : 'Fournisseur'}</h2>
           <dl className="space-y-2">
             <DetailRow label="Nom" value={invoice.contact?.name} />
@@ -650,12 +650,12 @@ export default function InvoiceDetailsPage() {
         </section>
       </div>
 
-      <section className="overflow-hidden rounded-[12px] border border-[#E5E7EB] bg-white">
+      <section className="w-full max-w-full min-w-0 overflow-hidden rounded-[12px] border border-[#E5E7EB] bg-white">
         <div className="border-b border-[#ECEEF2] px-5 py-4">
           <h2 className="text-[15px] font-semibold">Lignes de facturation</h2>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left">
+        <div className="w-full max-w-full min-w-0 overflow-x-auto">
+          <table className="w-full min-w-[560px] text-left">
             <thead className="bg-[#F9FAFB] text-[12px] text-[#6B7280]">
               <tr>
                 <th className="px-5 py-3">Description</th>
@@ -778,15 +778,16 @@ export default function InvoiceDetailsPage() {
         )}
       </section>
 
-      <section className="grid gap-5 lg:grid-cols-2">
-        <div className="overflow-hidden rounded-[12px] border border-[#E5E7EB] bg-white">
+      <section className="grid min-w-0 gap-5 lg:grid-cols-2">
+        <div className="w-full max-w-full min-w-0 overflow-hidden rounded-[12px] border border-[#E5E7EB] bg-white">
           <div className="border-b border-[#ECEEF2] px-5 py-4">
             <h2 className="text-[15px] font-semibold">Paiements enregistrés</h2>
           </div>
           {(invoice.payments || []).length === 0 ? (
             <p className="px-5 py-8 text-center text-[13px] text-[#6B7280]">Aucun paiement enregistré.</p>
           ) : (
-            <table className="w-full text-left text-[13px]">
+            <div className="w-full max-w-full min-w-0 overflow-x-auto">
+              <table className="w-full min-w-[420px] text-left text-[13px]">
               <thead className="bg-[#F9FAFB] text-[#6B7280]">
                 <tr>
                   <th className="px-5 py-3">Date</th>
@@ -804,6 +805,7 @@ export default function InvoiceDetailsPage() {
                 ))}
               </tbody>
             </table>
+            </div>
           )}
         </div>
         <div className="rounded-[12px] border border-[#E5E7EB] bg-white p-5">
@@ -836,7 +838,7 @@ export default function InvoiceDetailsPage() {
       )}
       {sendConfirm && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md rounded-[12px] border border-[#E5E7EB] bg-white p-5 shadow-xl" role="dialog" aria-modal="true" aria-labelledby="detail-send-title">
+          <div className="max-h-[calc(100dvh-32px)] w-full max-w-md overflow-y-auto rounded-[12px] border border-[#E5E7EB] bg-white p-5 shadow-xl" role="dialog" aria-modal="true" aria-labelledby="detail-send-title">
             <h2 id="detail-send-title" className="text-[17px] font-semibold text-[#171717]">Envoyer la facture ?</h2>
             <p className="mt-2 text-[13px] text-[#6B7280]">La facture {invoice.number} sera envoyée au client par e-mail.</p>
             <div className="mt-5 flex justify-end gap-2">
@@ -846,7 +848,7 @@ export default function InvoiceDetailsPage() {
           </div>
         </div>
       )}
-      {paymentOpen && (
+      {paymentOpen && canPay && (
         <PaymentModal
           invoice={invoice}
           onClose={() => setPaymentOpen(false)}

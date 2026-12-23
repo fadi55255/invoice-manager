@@ -295,7 +295,7 @@ export const invoicesRepository = {
                 i.due_date < CURRENT_DATE AS is_overdue, i.balance > 0 AS has_balance,
                 c.name AS contact_name, c.email AS contact_email
          FROM invoices i
-         JOIN contacts c ON c.id = i.contact_id
+         JOIN contacts c ON c.id = i.contact_id AND c.company_id = i.company_id
          WHERE i.id = $1 AND i.company_id = $2
          FOR UPDATE OF i`,
         [id, companyId]
@@ -451,7 +451,7 @@ export const invoicesRepository = {
     const countRes = await query(
       `SELECT COUNT(*)::text AS total
        FROM invoices i
-       JOIN contacts c ON c.id = i.contact_id
+       JOIN contacts c ON c.id = i.contact_id AND c.company_id = i.company_id
        ${whereClause}`,
       params
     );
@@ -485,7 +485,7 @@ export const invoicesRepository = {
          i.void_reason,
          i.is_archived
        FROM invoices i
-       JOIN contacts c ON c.id = i.contact_id
+       JOIN contacts c ON c.id = i.contact_id AND c.company_id = i.company_id
        ${whereClause}
        ORDER BY ${sortCol} ${sortDir}, i.created_at DESC
        LIMIT ${limitParam} OFFSET ${offsetParam}`,
@@ -558,7 +558,7 @@ export const invoicesRepository = {
          va.username AS void_approved_by_username, va.email AS void_approved_by_email,
          cb.username AS created_by_username, cb.email AS created_by_email
        FROM invoices i
-       JOIN contacts c ON c.id = i.contact_id
+       JOIN contacts c ON c.id = i.contact_id AND c.company_id = i.company_id
        JOIN companies co ON co.id = i.company_id
        LEFT JOIN users vr ON vr.id = i.void_requested_by AND vr.company_id = i.company_id
        LEFT JOIN users va ON va.id = i.void_approved_by AND va.company_id = i.company_id

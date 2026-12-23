@@ -173,6 +173,7 @@ function ApiNoticeBanner() {
 }
 
 function ContactsListRoute() {
+  const { can } = useAuth();
   const navigate = useNavigate();
   const {
     dataMode,
@@ -251,6 +252,9 @@ function ContactsListRoute() {
         counts={counts}
         cities={cities}
         isFetching={isFetching}
+        canCreate={can('contacts.create')}
+        canEdit={can('contacts.update')}
+        canArchive={can('contacts.archive')}
         onAddNew={() => {
           setApiNotice(null);
           navigate('/contacts/new');
@@ -469,8 +473,22 @@ export default function App() {
             {/* Every role has reports.read; the API answers 403 otherwise. */}
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/contacts" element={<ContactsListRoute />} />
-            <Route path="/contacts/new" element={<ContactFormRoute />} />
-            <Route path="/contacts/:id/edit" element={<ContactFormRoute />} />
+            <Route
+              path="/contacts/new"
+              element={
+                <PermissionRoute action="contacts.create">
+                  <ContactFormRoute />
+                </PermissionRoute>
+              }
+            />
+            <Route
+              path="/contacts/:id/edit"
+              element={
+                <PermissionRoute action="contacts.update">
+                  <ContactFormRoute />
+                </PermissionRoute>
+              }
+            />
             <Route path="/invoices" element={<InvoicesListRoute />} />
             <Route path="/invoices/:id" element={<InvoiceDetailsPage />} />
             <Route

@@ -19,7 +19,7 @@ describe('Sprint 3 — Purchase Invoices (Member 3)', () => {
     const mockClient = {
       async query() {
         seq += 1;
-        return { rows: [{ last_seq: seq }] };
+        return { rows: [{ last_number: seq }] };
       },
     };
 

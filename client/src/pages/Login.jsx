@@ -38,7 +38,7 @@ export default function Login() {
 
   return (
     <div className="min-h-screen bg-[#F5F5F7] flex items-center justify-center p-4">
-      <div className="w-full max-w-[420px] bg-white border border-[#E5E7EB] rounded-[12px] p-8 shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
+      <div className="w-full max-w-[420px] bg-white border border-[#E5E7EB] rounded-[12px] p-5 sm:p-8 shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
         {/* Brand Header */}
         <div className="flex flex-col items-center text-center mb-6">
           <div className="w-11 h-11 rounded-[10px] bg-[#EDECFC] flex items-center justify-center text-[#897DF9] mb-3">

@@ -134,7 +134,7 @@ export function ContactsList({
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="w-full min-w-0 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-[22px] font-bold tracking-tight text-[#1A1D26]">
@@ -158,8 +158,8 @@ export function ContactsList({
       </div>
 
       {/* Contact Type Filter Bar (All / Customers / Suppliers / Archived) */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5">
+      <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
           <div
             role="tablist"
             aria-label="Filtrer les contacts par type"
@@ -198,7 +198,7 @@ export function ContactsList({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2.5">
           <div className="relative flex-1 sm:flex-initial">
             <Search className="w-4 h-4 text-[#6B7280] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -230,9 +230,9 @@ export function ContactsList({
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl border border-[#ECEEF2] shadow-[0_1px_3px_rgba(16,24,40,0.03)] overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+      <div className="w-full max-w-full min-w-0 overflow-hidden rounded-2xl border border-[#ECEEF2] bg-white shadow-[0_1px_3px_rgba(16,24,40,0.03)]">
+        <div className="w-full max-w-full min-w-0 overflow-x-auto">
+          <table className="w-full min-w-[760px] text-left border-collapse">
             <thead>
               <tr className="bg-[#FAFAFC] border-b border-[#F0F1F5] text-[12px] font-medium text-[#7A8194]">
                 <th className="py-3.5 px-5">Nom</th>
@@ -352,7 +352,7 @@ export function ContactsList({
 
       {previewContact && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/35 backdrop-blur-[1px]">
-          <div className="bg-white rounded-2xl border border-[#ECEEF2] shadow-xl w-full max-w-md p-6">
+          <div className="max-h-[calc(100dvh-32px)] w-full max-w-md overflow-y-auto rounded-2xl border border-[#ECEEF2] bg-white p-4 shadow-xl sm:p-6">
             <div className="flex items-start justify-between mb-5">
               <div className="flex items-center gap-3">
                 <AvatarInitial name={previewContact.name} size="md" />

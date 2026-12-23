@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle2, Plus, X } from 'lucide-react';
 import { formatDZD } from '../utils/formatters';
 import { ApiError, getPaymentsOverview, getPayableInvoices, recordPayment } from '../api/paymentsApi';
+import { useAuth } from '../context/AuthContext';
 
 const METHODS = [
   { value: 'cash', label: 'Cash' },
@@ -19,6 +20,7 @@ const round2 = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 1
 const toNumber = (value) => Number.parseFloat(String(value).replace(',', '.'));
 
 export default function PaymentsPage() {
+  const { can } = useAuth();
   const [overview, setOverview] = useState({ total: 0, paid: 0, remaining: 0, invoices: [] });
   const [payableInvoices, setPayableInvoices] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -47,20 +49,22 @@ export default function PaymentsPage() {
   }, []);
 
   return (
-    <div className="max-w-full">
-      <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+    <div className="w-full max-w-full min-w-0">
+      <div className="mb-6 flex min-w-0 flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-[24px] font-semibold text-[#171717]">Paiements</h1>
           <p className="mt-1 text-[14px] text-[#6B7280]">Suivez les encaissements et les soldes des factures.</p>
         </div>
-        <button
-          type="button"
-          onClick={() => setFormOpen(true)}
-          className="h-10 px-4 rounded-[10px] bg-[#7B6EF6] text-white text-[13.5px] font-semibold hover:bg-[#6B5CE7] flex items-center gap-2"
-        >
-          <Plus size={17} />
-          Enregistrer un paiement
-        </button>
+        {can('payments.record') && (
+          <button
+            type="button"
+            onClick={() => setFormOpen(true)}
+            className="h-10 px-4 rounded-[10px] bg-[#7B6EF6] text-white text-[13.5px] font-semibold hover:bg-[#6B5CE7] flex items-center gap-2"
+          >
+            <Plus size={17} />
+            Enregistrer un paiement
+          </button>
+        )}
       </div>
 
       {loadError && (
@@ -73,27 +77,28 @@ export default function PaymentsPage() {
         <p className="text-[14px] text-[#6B7280]">Chargement des paiements...</p>
       ) : (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+          <div className="mb-6 grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-3">
             {[
               ['Total', overview.total, 'text-[#171717]'],
               ['Paid', overview.paid, 'text-[#16A34A]'],
               ['Remaining', overview.remaining, 'text-[#D97706]'],
             ].map(([label, value, color]) => (
-              <div key={label} className="bg-white border border-[#E5E7EB] rounded-[12px] p-5 shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
+              <div key={label} className="min-w-0 rounded-[12px] border border-[#E5E7EB] bg-white p-5 shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
                 <p className="text-[13px] font-medium text-[#6B7280]">{label}</p>
                 <p className={`mt-2 text-[20px] font-bold ${color}`}>{formatDZD(value)}</p>
               </div>
             ))}
           </div>
 
-          <div className="bg-white border border-[#E5E7EB] rounded-[12px] shadow-[0_1px_3px_rgba(0,0,0,0.05)] overflow-hidden">
+          <div className="w-full max-w-full min-w-0 overflow-hidden rounded-[12px] border border-[#E5E7EB] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
             <div className="px-5 py-4 border-b border-[#ECEEF2]">
               <h2 className="text-[15px] font-semibold text-[#171717]">Factures</h2>
             </div>
             {overview.invoices.length === 0 ? (
               <p className="px-5 py-8 text-center text-[14px] text-[#6B7280]">Aucune facture.</p>
             ) : (
-              <table className="w-full table-fixed text-left">
+              <div className="w-full max-w-full min-w-0 overflow-x-auto">
+                <table className="w-full min-w-[520px] table-fixed text-left">
                 <thead className="bg-[#F9FAFB] text-[12px] font-semibold text-[#6B7280]">
                   <tr>
                     <th className="px-5 py-3">N° facture</th>
@@ -113,12 +118,13 @@ export default function PaymentsPage() {
                   ))}
                 </tbody>
               </table>
+              </div>
             )}
           </div>
         </>
       )}
 
-      {formOpen && (
+      {formOpen && can('payments.record') && (
         <PaymentModal
           invoices={payableInvoices}
           onClose={() => setFormOpen(false)}

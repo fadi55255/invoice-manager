@@ -143,7 +143,7 @@ export default function Register() {
 
   return (
     <div className="min-h-screen bg-[#F5F5F7] flex items-center justify-center p-4">
-      <div className="w-full max-w-[460px] bg-white border border-[#E5E7EB] rounded-[12px] p-8 shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
+      <div className="w-full max-w-[460px] bg-white border border-[#E5E7EB] rounded-[12px] p-5 sm:p-8 shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
         {/* Brand Header */}
         <div className="flex flex-col items-center text-center mb-6">
           <div className="w-11 h-11 rounded-[10px] bg-[#EDECFC] flex items-center justify-center text-[#897DF9] mb-3">
@@ -160,7 +160,7 @@ export default function Register() {
           <button
             type="button"
             onClick={() => handleModeSwitch('create')}
-            className={`h-[36px] rounded-[6px] text-[13px] font-medium transition-colors cursor-pointer ${
+            className={`min-h-[36px] rounded-[6px] px-1 py-1 text-[11px] leading-tight sm:text-[13px] font-medium transition-colors cursor-pointer ${
               mode === 'create'
                 ? 'bg-white text-[#897DF9] shadow-[0_1px_2px_rgba(0,0,0,0.05)]'
                 : 'text-[#6B7280] hover:text-[#171717]'
@@ -171,7 +171,7 @@ export default function Register() {
           <button
             type="button"
             onClick={() => handleModeSwitch('join')}
-            className={`h-[36px] rounded-[6px] text-[13px] font-medium transition-colors cursor-pointer ${
+            className={`min-h-[36px] rounded-[6px] px-1 py-1 text-[11px] leading-tight sm:text-[13px] font-medium transition-colors cursor-pointer ${
               mode === 'join'
                 ? 'bg-white text-[#897DF9] shadow-[0_1px_2px_rgba(0,0,0,0.05)]'
                 : 'text-[#6B7280] hover:text-[#171717]'

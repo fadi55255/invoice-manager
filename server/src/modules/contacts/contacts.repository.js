@@ -208,7 +208,7 @@ export const contactsRepository = {
        SET ${setClauses.join(', ')}
        WHERE id = ${idParam} AND company_id = ${companyParam}
        RETURNING *,
-         (SELECT COUNT(*) FROM invoices i WHERE i.contact_id = contacts.id AND i.status <> 'void') AS invoice_count`,
+         (SELECT COUNT(*) FROM invoices i WHERE i.contact_id = contacts.id AND i.company_id = contacts.company_id AND i.status <> 'void') AS invoice_count`,
       params
     );
 
@@ -223,7 +223,7 @@ export const contactsRepository = {
            updated_by = COALESCE($2, updated_by)
        WHERE id = $3 AND company_id = $4
        RETURNING *,
-         (SELECT COUNT(*) FROM invoices i WHERE i.contact_id = contacts.id AND i.status <> 'void') AS invoice_count`,
+         (SELECT COUNT(*) FROM invoices i WHERE i.contact_id = contacts.id AND i.company_id = contacts.company_id AND i.status <> 'void') AS invoice_count`,
       [archived, actorId ?? null, id, companyId]
     );
     return result.rows[0] ? mapRow(result.rows[0]) : null;
