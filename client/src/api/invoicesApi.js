@@ -1,4 +1,5 @@
 import { ApiError, request } from './api';
+import { downloadExport, toQueryString } from './fileDownload';
 
 export { ApiError };
 
@@ -150,4 +151,25 @@ export async function downloadInvoicePdf(id) {
     throw new ApiError(response.status, 'Impossible de télécharger le PDF.');
   }
   return response.blob();
+}
+
+/**
+ * Downloads the CSV of every invoice matching `filters` (the list's current
+ * filters, all pages). Returns { filename, count, truncated }.
+ */
+export function exportInvoicesCsv(filters = {}) {
+  const { status, direction, q, dateFrom, dateTo, dateField, period, contactId, sortBy, sortOrder } = filters;
+  const qs = toQueryString({
+    status,
+    direction,
+    q,
+    dateFrom,
+    dateTo,
+    dateField: dateField === 'issueDate' ? undefined : dateField,
+    period,
+    contactId,
+    sortBy,
+    sortOrder,
+  });
+  return downloadExport(`/invoices/export${qs}`, 'factures.csv');
 }
