@@ -3,6 +3,7 @@ import { AlertCircle, CheckCircle2, Plus, X } from 'lucide-react';
 import { formatDZD } from '../utils/formatters';
 import { ApiError, getPaymentsOverview, getPayableInvoices, recordPayment } from '../api/paymentsApi';
 import { useAuth } from '../context/AuthContext';
+import PaymentHistory from '../components/PaymentHistory';
 
 const METHODS = [
   { value: 'cash', label: 'Cash' },
@@ -26,6 +27,7 @@ export default function PaymentsPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [formOpen, setFormOpen] = useState(false);
+  const [historyKey, setHistoryKey] = useState(0);
 
   const load = async () => {
     setLoading(true);
@@ -124,12 +126,15 @@ export default function PaymentsPage() {
         </>
       )}
 
+      <PaymentHistory reloadKey={historyKey} />
+
       {formOpen && can('payments.record') && (
         <PaymentModal
           invoices={payableInvoices}
           onClose={() => setFormOpen(false)}
           onSaved={async () => {
             setFormOpen(false);
+            setHistoryKey((key) => key + 1);
             await load();
           }}
         />
