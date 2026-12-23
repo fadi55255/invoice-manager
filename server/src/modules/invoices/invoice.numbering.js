@@ -20,15 +20,15 @@ export async function nextInvoiceNumber(client, direction, issueDate, companyId)
   const year = String(issueDate || '').slice(0, 4) || String(new Date().getUTCFullYear());
 
   const { rows } = await client.query(
-    `INSERT INTO invoice_counters (company_id, direction, year, last_seq)
+    `INSERT INTO invoice_counters (company_id, prefix, year, last_number)
      VALUES ($1, $2, $3, 1)
-     ON CONFLICT (company_id, direction, year)
-     DO UPDATE SET last_seq = invoice_counters.last_seq + 1
-     RETURNING last_seq`,
-    [companyId, normalizedDir, year]
+     ON CONFLICT (company_id, prefix, year)
+     DO UPDATE SET last_number = invoice_counters.last_number + 1
+     RETURNING last_number`,
+    [companyId, prefix, year]
   );
 
-  const seq = Number(rows[0].last_seq);
+  const seq = Number(rows[0].last_number);
   const padded = String(seq).padStart(4, '0');
   return `${prefix}-${year}-${padded}`;
 }

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Plus, Trash2, Save, Loader2, X } from 'lucide-react';
-import { fetchInvoiceEditor, updateDraft } from '../api/draftPdf';
+import { fetchInvoiceEditor } from '../api/draftPdf';
+import { updateDraftInvoice } from '../api/invoicesApi';
 
 // Self-contained "edit draft" form shown in a modal. Talks only to Member 5's own endpoints.
 const PURCHASE_DIRECTIONS = ['purchase', 'payable', 'achat', 'supplier'];
@@ -71,7 +72,7 @@ export default function DraftEditModal({ invoiceId, onClose, onSaved }) {
     e.preventDefault();
     setSaving(true); setError(''); setDetails({}); setSuccess('');
     try {
-      await updateDraft(invoiceId, {
+      await updateDraftInvoice(invoiceId, {
         contactId: form.contactId, issueDate: form.issueDate, dueDate: form.dueDate, notes: form.notes,
         items: form.items.map(({ description, quantity, unitPrice, taxRate }) => ({ description, quantity, unitPrice, taxRate })),
       });

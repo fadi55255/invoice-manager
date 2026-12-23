@@ -221,12 +221,49 @@ describe('company isolation and invoice documents', () => {
     expect(result).not.toHaveProperty('storagePath');
   });
 
-  it('returns a clear error for a draft PDF without generating it', async () => {
+  it('decodes Multer latin1 filenames and preserves already-correct French names', async () => {
+    const companyId = '00000000-0000-4000-8000-000000000003';
+    const invoiceId = '00000000-0000-4000-8000-000000000001';
+    const correctFilename = "capture d'écran.pdf";
+    const multerFilename = Buffer.from(correctFilename, 'utf8').toString('latin1');
+
+    for (const originalname of [multerFilename, correctFilename]) {
+      mocks.query
+        .mockResolvedValueOnce({ rows: [{ id: invoiceId }], rowCount: 1 })
+        .mockImplementationOnce(async (_sql, params) => ({
+          rows: [{
+            id: '00000000-0000-4000-8000-000000000005',
+            invoice_id: invoiceId,
+            company_id: companyId,
+            original_name: params[2],
+            storage_path: params[3],
+            mime_type: params[4],
+            size_bytes: params[5],
+            uploaded_by: null,
+            created_at: '2026-12-01T10:00:00.000Z',
+          }],
+          rowCount: 1,
+        }));
+      const buffer = Buffer.from('%PDF-1.7');
+
+      const result = await attachmentsService.upload(
+        invoiceId,
+        { originalname, size: buffer.length, buffer },
+        { id: null, company_id: companyId }
+      );
+
+      expect(result.originalName).toBe(correctFilename);
+      expect(mocks.query.mock.calls.at(-1)[1][2]).toBe(correctFilename);
+    }
+  });
+
+  it('generates a draft PDF without sending the invoice or changing its status', async () => {
     mocks.findInvoice.mockResolvedValue({ ...sentInvoice, status: 'draft' });
     await expect(
       invoicesService.getSentInvoicePdf('company-id', sentInvoice.id)
-    ).rejects.toMatchObject({ code: 'INVOICE_NOT_SENT', statusCode: 400 });
-    expect(mocks.generatePdf).not.toHaveBeenCalled();
+    ).resolves.toMatchObject({ filename: 'INV-2026-0001.pdf' });
+    expect(mocks.generatePdf).toHaveBeenCalledWith(sentInvoice.id, 'company-id');
+    expect(mocks.sendEmail).not.toHaveBeenCalled();
   });
 
   it('generates a PDF for an invoice that has been sent', async () => {

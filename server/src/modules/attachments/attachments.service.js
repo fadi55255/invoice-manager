@@ -10,6 +10,14 @@ import {
   writeAttachment,
 } from './attachments.storage.js';
 
+function decodeMulterFilename(filename) {
+  const value = String(filename || '');
+  const decoded = Buffer.from(value, 'latin1').toString('utf8');
+  // Multer/busboy can expose UTF-8 header bytes as latin1. Correct Unicode
+  // names usually become invalid UTF-8 here, so keep those original values.
+  return decoded !== value && !decoded.includes('\uFFFD') ? decoded : value;
+}
+
 function validateFile(file) {
   if (!file) {
     throw new AppError(400, 'Aucun fichier fourni.', 'NO_FILE_PROVIDED');
@@ -30,7 +38,7 @@ function validateFile(file) {
   return {
     fileType,
     sizeBytes,
-    originalName: sanitizeOriginalName(file.originalname),
+    originalName: sanitizeOriginalName(decodeMulterFilename(file.originalname)),
   };
 }
 

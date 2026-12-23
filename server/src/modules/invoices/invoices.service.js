@@ -4,8 +4,55 @@ import { invoicesRepository } from './invoices.repository.js';
 import { validateInvoice } from './invoice.validation.js';
 import { computeInvoice } from './invoice.calculations.js';
 import { logActivity } from '../activity-logs/activityLog.js';
+import { generateInvoicePdf } from '../../shared/pdf/pdf.service.js';
+import { sendEmail, pdfAttachment } from '../../shared/email/email.service.js';
+import { buildInvoiceEmail } from '../../shared/email/email.templates.js';
+import { resendInvoiceSchema } from './invoices.schema.js';
 
 export const invoicesService = {
+  async setInvoiceArchived(companyId, id, archived, user) {
+    await invoicesRepository.setArchived(companyId, id, archived);
+    await logActivity({
+      entityType: 'invoice',
+      entityId: id,
+      action: archived ? 'archived' : 'restored',
+      actor: user,
+      metadata: {},
+    });
+    return invoicesRepository.findByIdWithDetails(companyId, id);
+  },
+
+  async getSentInvoicePdf(companyId, id) {
+    const invoice = await invoicesRepository.findByIdWithDetails(companyId, id);
+    if (!invoice) throw new AppError(404, 'Facture introuvable.', 'INVOICE_NOT_FOUND');
+    if (invoice.status === 'void') {
+      throw new AppError(400, 'Le PDF n’est pas disponible pour une facture annulée.', 'PDF_NOT_AVAILABLE');
+    }
+    return generateInvoicePdf(id, companyId);
+  },
+
+  async resendInvoice(companyId, id, body, user) {
+    const parsed = resendInvoiceSchema.parse(body || {});
+    const invoice = await invoicesRepository.findByIdWithDetails(companyId, id);
+    if (!invoice) throw new AppError(404, 'Facture introuvable.', 'INVOICE_NOT_FOUND');
+    if (invoice.direction === 'achat' || ['draft', 'void'].includes(invoice.status)) {
+      throw new AppError(400, 'Cette facture ne peut pas être renvoyée.', 'INVOICE_NOT_SENT');
+    }
+    const recipient = parsed.to || invoice.contactEmail?.trim();
+    if (!recipient) throw new AppError(400, 'Le client ne possède pas d’adresse e-mail.', 'CUSTOMER_EMAIL_MISSING');
+    const { buffer, filename } = await generateInvoicePdf(id, companyId);
+    const { subject, html, text } = buildInvoiceEmail({ customerName: invoice.contact?.name || invoice.contactName, invoiceNumber: invoice.number, issueDate: invoice.issueDate, dueDate: invoice.dueDate, total: invoice.total, companyName: invoice.company?.name || process.env.COMPANY_NAME || 'Ma Société', message: parsed.message || '' });
+    try {
+      await sendEmail({ to: recipient, subject, html, text, attachments: [pdfAttachment(filename, buffer)] });
+    } catch (error) {
+      if (error?.code === 'EMAIL_NOT_CONFIGURED') {
+        throw new AppError(502, "L'envoi de l'e-mail a échoué. Vérifiez la configuration SMTP.", 'EMAIL_SEND_FAILED');
+      }
+      throw error;
+    }
+    await logActivity({ entityType: 'invoice', entityId: id, action: 'resent', actor: user, companyId, metadata: { number: invoice.number, to: recipient } });
+    return { invoiceId: id, invoiceNumber: invoice.number, to: recipient };
+  },
   async createInvoice(body, user) {
     const { errors, isValid } = validateInvoice(body);
     if (!isValid) {
@@ -72,6 +119,34 @@ export const invoicesService = {
     });
 
     return { invoiceId: invoice.id, number: invoice.number, reminded: true };
+  },
+
+  async sendInvoice(companyId, id, user) {
+    const result = await invoicesRepository.sendInvoice(companyId, id, user.id, async (inv) => {
+      const { buffer, filename } = await generateInvoicePdf(id, companyId);
+      const { subject, html, text } = buildInvoiceEmail({ customerName: inv.customerName, invoiceNumber: inv.number, issueDate: inv.issueDate, dueDate: inv.dueDate, total: inv.total, companyName: process.env.COMPANY_NAME || 'Ma Société' });
+      await sendEmail({ to: inv.customerEmail, subject, html, text, attachments: [pdfAttachment(filename, buffer)] });
+    });
+    const errors = { not_found: [404, 'Facture introuvable.', 'INVOICE_NOT_FOUND'], not_sales: [400, 'Seules les factures de vente peuvent être envoyées par e-mail.', 'INVOICE_NOT_SALES'], invalid_email: [400, 'Le client n’a pas d’adresse e-mail valide.', 'CONTACT_EMAIL_INVALID'], status: [400, 'Seule une facture brouillon peut être envoyée.', 'INVALID_STATUS_TRANSITION'], void: [400, 'Impossible d’envoyer une facture annulée.', 'INVOICE_VOID'], pending: [409, 'Cette facture fait l’objet d’une demande d’annulation en attente.', 'VOID_REQUEST_PENDING'] };
+    if (errors[result.kind]) { const [status, message, code] = errors[result.kind]; throw new AppError(status, message, code); }
+    await logActivity({ entityType: 'invoice', entityId: id, action: 'sent', actor: user, metadata: { number: result.invoice.number, status: result.invoice.status, to: result.to, total: result.total } });
+    return invoicesRepository.findByIdWithDetails(companyId, id);
+  },
+
+  async requestVoid(companyId, id, user, reason) {
+    await invoicesRepository.requestVoid(companyId, id, user.id, reason);
+    await logActivity({ entityType: 'invoice', entityId: id, action: 'void_requested', actor: user, metadata: { reason } });
+    return invoicesRepository.findByIdWithDetails(companyId, id);
+  },
+  async approveVoid(companyId, id, user, reason) {
+    await invoicesRepository.approveVoid(companyId, id, user.id, reason);
+    await logActivity({ entityType: 'invoice', entityId: id, action: 'voided', actor: user, metadata: { reason: reason || null } });
+    return invoicesRepository.findByIdWithDetails(companyId, id);
+  },
+  async rejectVoid(companyId, id, user, reason) {
+    await invoicesRepository.rejectVoid(companyId, id, user.id, reason);
+    await logActivity({ entityType: 'invoice', entityId: id, action: 'void_rejected', actor: user, metadata: { rejectionReason: reason?.trim() || null } });
+    return invoicesRepository.findByIdWithDetails(companyId, id);
   },
 
   async listInvoices(companyId, filters) {

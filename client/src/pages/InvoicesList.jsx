@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   Archive,
@@ -16,7 +17,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Eye,
-  FileText,
   Pencil,
   Trash2,
   X,
@@ -28,7 +28,8 @@ import {
   INVOICE_STATUS_LABELS,
 } from '../utils/formatters';
 import { AvatarInitial, InvoiceStatusBadge } from '../components/Badges';
-import { createInvoice, describeApiError } from '../api/invoicesApi';
+import { archiveInvoice, createInvoice, describeApiError, downloadInvoicePdf, restoreInvoice, sendInvoice, updateDraftInvoice } from '../api/invoicesApi';
+import { useAuth } from '../context/AuthContext';
 
 const PAGE_SIZE = 8;
 const VAT_RATES = [0, 9, 19];
@@ -37,7 +38,6 @@ const DEFAULT_DUE_DAYS = 30;
 const TOAST_DURATION_MS = 3500;
 const HIDE_SCROLLBAR =
   '[scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden';
-const INVOICES_STORAGE_KEY = 'invoice-manager:local-invoices';
 
 const DIRECTION_LABELS = {
   all: 'Toutes',
@@ -102,7 +102,7 @@ const getInvoiceBalance = (invoice) => {
   return round2(Math.max(0, toNumber(invoice.total) - toNumber(invoice.paidAmount)));
 };
 
-const isArchived = (invoice) => Boolean(invoice.archived) || invoice.status === 'void';
+const isArchived = (invoice) => Boolean(invoice.archived);
 
 const CONTACT_TYPES = {
   sales: ['customer', 'client'],
@@ -190,15 +190,6 @@ function invoiceToFormLines(invoice) {
       taxRate: String(DEFAULT_VAT_RATE),
     },
   ];
-}
-
-function loadStore() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(INVOICES_STORAGE_KEY));
-    return { patches: raw?.patches && typeof raw.patches === 'object' ? raw.patches : {} };
-  } catch {
-    return { patches: {} };
-  }
 }
 
 const inputClass = (hasError) =>
@@ -335,7 +326,7 @@ function CreateInvoiceForm({ contacts, initialInvoice, defaultType = 'sales', on
 
     setSaving(true);
     try {
-      const saved = await createInvoice({
+      const payload = {
         direction: isPurchase ? 'achat' : 'vente',
         contactId,
         supplierReference: isPurchase ? supplierReference.trim() : undefined,
@@ -348,7 +339,10 @@ function CreateInvoiceForm({ contacts, initialInvoice, defaultType = 'sales', on
           unitPrice: toNumber(item.unitPrice),
           taxRate: toNumber(item.taxRate),
         })),
-      });
+      };
+      const saved = isEditing
+        ? await updateDraftInvoice(initialInvoice.id, payload)
+        : await createInvoice(payload);
 
       onSave(
         {
@@ -358,7 +352,6 @@ function CreateInvoiceForm({ contacts, initialInvoice, defaultType = 'sales', on
           issueDate,
           notes: notes.trim(),
           archived: false,
-          replaces: initialInvoice ? initialInvoice.number : '',
         },
         initialInvoice || null
       );
@@ -676,11 +669,14 @@ export function InvoicesList({
   isFetching = false,
   onInvoiceCreated,
   onInvoiceReplaced,
+  onInvoiceSent,
 }) {
+  const navigate = useNavigate();
+  const { can } = useAuth();
   const [view, setView] = useState('list');
   const [formDefaultType, setFormDefaultType] = useState('sales');
   const [editingInvoice, setEditingInvoice] = useState(null);
-  const [patches, setPatches] = useState(() => loadStore().patches);
+  const [patches, setPatches] = useState({});
   const [toast, setToast] = useState('');
 
   const [localDirection, setLocalDirection] = useState('all');
@@ -692,6 +688,9 @@ export function InvoicesList({
   const [searchInput, setSearchInput] = useState(controlledFilters?.q || '');
   const [localPage, setLocalPage] = useState(1);
   const [previewInvoice, setPreviewInvoice] = useState(null);
+  const [sendTarget, setSendTarget] = useState(null);
+  const [archiveTarget, setArchiveTarget] = useState(null);
+  const [actionBusy, setActionBusy] = useState(false);
 
   const directionFilter = serverFiltering ? controlledFilters?.direction ?? 'all' : localDirection;
   const statusFilter = serverFiltering ? controlledFilters?.status ?? 'all' : localStatus;
@@ -725,6 +724,56 @@ export function InvoicesList({
     () => invoices.map((inv) => (patches[inv.id] ? { ...inv, ...patches[inv.id] } : inv)),
     [invoices, patches]
   );
+
+  const handlePdfDownload = async (invoice) => {
+    try {
+      const blob = await downloadInvoicePdf(invoice.id);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${invoice.number}.pdf`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      setToast(describeApiError(error));
+    }
+  };
+
+  const confirmSend = async () => {
+    if (!sendTarget || !can('invoices.send')) return;
+    setActionBusy(true);
+    try {
+      await sendInvoice(sendTarget.id);
+      setSendTarget(null);
+      setPreviewInvoice(null);
+      setToast(`Facture ${sendTarget.number} envoyée.`);
+      onInvoiceSent?.();
+    } catch (error) {
+      setToast(describeApiError(error));
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const confirmArchive = async () => {
+    if (!archiveTarget) return;
+    setActionBusy(true);
+    try {
+      const action = archiveTarget.archived ? archiveInvoice : restoreInvoice;
+      await action(archiveTarget.invoice.id);
+      setPatches((current) => ({
+        ...current,
+        [archiveTarget.invoice.id]: { archived: archiveTarget.archived },
+      }));
+      setToast(archiveTarget.archived ? 'Facture archivée.' : 'Facture restaurée.');
+      setArchiveTarget(null);
+      onInvoiceSent?.();
+    } catch (error) {
+      setToast(describeApiError(error));
+    } finally {
+      setActionBusy(false);
+    }
+  };
 
   const kpis = useMemo(() => {
     if (serverSummary) {
@@ -760,7 +809,6 @@ export function InvoicesList({
           onCancel={() => { setEditingInvoice(null); setView('list'); }}
           onSave={(newInv, oldInv) => {
             if (oldInv) {
-              setPatches((p) => ({ ...p, [oldInv.id]: { archived: true } }));
               onInvoiceReplaced?.(oldInv, newInv);
             } else {
               onInvoiceCreated?.(newInv);
@@ -794,24 +842,14 @@ export function InvoicesList({
             <span>Exporter CSV</span>
           </button>
           {!readOnly && (
-            <>
-              <button
-                type="button"
-                onClick={() => { setEditingInvoice(null); setFormDefaultType('purchase'); setView('form'); }}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-[#DDD8FD] text-[#6B5CE7] text-[13px] font-medium"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Nouvelle facture d’achat</span>
-              </button>
-              <button
+            <button
                 type="button"
                 onClick={() => { setEditingInvoice(null); setFormDefaultType('sales'); setView('form'); }}
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#7B6EF6] to-[#9889FB] text-white text-[13px] font-medium"
               >
                 <Plus className="w-4 h-4" />
                 <span>Nouvelle facture</span>
-              </button>
-            </>
+            </button>
           )}
         </div>
       </div>
@@ -961,27 +999,30 @@ export function InvoicesList({
                       </td>
                       <td className="py-4 px-5">
                         <div className="flex items-center gap-1.5">
-                          <InvoiceStatusBadge status={invoice.status} />
-                          {isOverduePurchase && (
+                          {isArchived(invoice) ? <ArchivedBadge /> : <InvoiceStatusBadge status={invoice.status} />}
+                          {!isArchived(invoice) && isOverduePurchase && (
                             <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-[#FEE2E2] text-[#B91C1C]">
                               Échéance dépassée
                             </span>
                           )}
-                          {Boolean(invoice.archived) && invoice.status !== 'void' && <ArchivedBadge />}
                         </div>
                       </td>
                       <td className="py-4 px-5 text-right">
                         <div className="inline-flex items-center gap-2 text-[#8C93A4]">
-                          <button type="button" onClick={() => setPreviewInvoice(invoice)} className="p-1.5 rounded-lg hover:bg-[#F3F4F8]">
+                          <button type="button" title="Voir la facture" aria-label={`Voir la facture ${invoice.number}`} onClick={() => navigate(`/invoices/${invoice.id}`)} className="p-1.5 rounded-lg hover:bg-[#F3F4F8]">
                             <Eye className="w-4 h-4" />
                           </button>
-                          <button type="button" onClick={() => setPreviewInvoice(invoice)} className="p-1.5 rounded-lg hover:bg-[#F3F4F8]">
-                            <FileText className="w-4 h-4" />
-                          </button>
-                          {!readOnly && (
+                          {getInvoiceDirection(invoice) === 'vente' && invoice.status !== 'void' && (
+                            <button type="button" title="Télécharger le PDF" aria-label={`Télécharger le PDF de ${invoice.number}`} onClick={() => handlePdfDownload(invoice)} className="p-1.5 rounded-lg hover:bg-[#F3F4F8]">
+                              <Download className="w-4 h-4" />
+                            </button>
+                          )}
+                          {!readOnly && can('invoices.update') && (
                             <button
                               type="button"
-                              onClick={() => setPatches((p) => ({ ...p, [invoice.id]: { archived: !isArchived(invoice) } }))}
+                              title={isArchived(invoice) ? 'Restaurer la facture' : 'Archiver la facture'}
+                              aria-label={`${isArchived(invoice) ? 'Restaurer' : 'Archiver'} la facture ${invoice.number}`}
+                              onClick={() => setArchiveTarget({ invoice, archived: !isArchived(invoice) })}
                               className="p-1.5 rounded-lg hover:bg-[#F3F4F8]"
                             >
                               {isArchived(invoice) ? <ArchiveRestore className="w-4 h-4" /> : <Archive className="w-4 h-4" />}
@@ -1001,10 +1042,10 @@ export function InvoicesList({
           <span>{totalPages > 1 ? `Page ${safePage} sur ${totalPages} · ${totalCount} facture(s)` : `${totalCount} facture(s)`}</span>
           {totalPages > 1 && (
             <div className="flex items-center gap-1.5">
-              <button type="button" disabled={safePage <= 1} onClick={() => updateFilter({ page: safePage - 1 })} className="w-7 h-7 rounded-lg bg-white border border-[#E6E8EE] flex items-center justify-center disabled:opacity-40">
+              <button type="button" title="Page précédente" aria-label="Page précédente" disabled={safePage <= 1} onClick={() => updateFilter({ page: safePage - 1 })} className="w-7 h-7 rounded-lg bg-white border border-[#E6E8EE] flex items-center justify-center disabled:opacity-40">
                 <ChevronLeft className="w-3.5 h-3.5" />
               </button>
-              <button type="button" disabled={safePage >= totalPages} onClick={() => updateFilter({ page: safePage + 1 })} className="w-7 h-7 rounded-lg bg-white border border-[#E6E8EE] flex items-center justify-center disabled:opacity-40">
+              <button type="button" title="Page suivante" aria-label="Page suivante" disabled={safePage >= totalPages} onClick={() => updateFilter({ page: safePage + 1 })} className="w-7 h-7 rounded-lg bg-white border border-[#E6E8EE] flex items-center justify-center disabled:opacity-40">
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -1022,7 +1063,7 @@ export function InvoicesList({
                 </p>
                 <h2 className="text-[18px] font-bold text-[#1A1D26]">{previewInvoice.number}</h2>
               </div>
-              <button type="button" onClick={() => setPreviewInvoice(null)} className="p-1 rounded-lg text-gray-400 hover:bg-gray-100">
+              <button type="button" title="Fermer" aria-label="Fermer la fenêtre de facture" onClick={() => setPreviewInvoice(null)} className="p-1 rounded-lg text-gray-400 hover:bg-gray-100">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -1056,7 +1097,7 @@ export function InvoicesList({
               </p>
             )}
             <div className="mt-5 flex justify-end gap-2">
-              {previewInvoice.status === 'draft' && getInvoiceDirection(previewInvoice) === 'achat' && (
+              {previewInvoice.status === 'draft' && !isArchived(previewInvoice) && !readOnly && can('invoices.update') && (
                 <button
                   type="button"
                   onClick={() => { setEditingInvoice(previewInvoice); setPreviewInvoice(null); setView('form'); }}
@@ -1065,14 +1106,43 @@ export function InvoicesList({
                   <Pencil className="w-4 h-4" /> Modifier
                 </button>
               )}
+              {previewInvoice.status === 'draft' && !isArchived(previewInvoice) && getInvoiceDirection(previewInvoice) === 'vente' && (
+                <button type="button" onClick={() => handlePdfDownload(previewInvoice)} className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#E6E8EE] text-[13px] font-medium">
+                  <Download className="w-4 h-4" /> Télécharger PDF
+                </button>
+              )}
               <button type="button" onClick={() => setPreviewInvoice(null)} className="px-4 py-2 rounded-xl border border-[#E6E8EE] text-[13px] font-medium">
                 Fermer
               </button>
-              {previewInvoice.status === 'draft' && getInvoiceDirection(previewInvoice) === 'vente' && (
-                <button type="button" onClick={() => setPreviewInvoice(null)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#7B6EF6] text-white text-[13px] font-medium">
+              {previewInvoice.status === 'draft' && !isArchived(previewInvoice) && getInvoiceDirection(previewInvoice) === 'vente' && !readOnly && can('invoices.send') && (
+                <button type="button" onClick={() => setSendTarget(previewInvoice)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#7B6EF6] text-white text-[13px] font-medium">
                   <Send className="w-4 h-4" /> Envoyer
                 </button>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+      {sendTarget && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/35 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-[#ECEEF2] bg-white p-6 shadow-xl" role="dialog" aria-modal="true" aria-labelledby="send-invoice-title">
+            <h2 id="send-invoice-title" className="text-[18px] font-bold text-[#1A1D26]">Envoyer la facture ?</h2>
+            <p className="mt-2 text-[13px] text-[#6B7280]">La facture {sendTarget.number} sera envoyée au client par e-mail.</p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" disabled={actionBusy} onClick={() => setSendTarget(null)} className="rounded-xl border border-[#E6E8EE] px-4 py-2 text-[13px] font-medium">Annuler</button>
+              <button type="button" disabled={actionBusy} onClick={confirmSend} className="rounded-xl bg-[#7B6EF6] px-4 py-2 text-[13px] font-medium text-white disabled:opacity-50">{actionBusy ? 'Envoi…' : 'Confirmer l’envoi'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {archiveTarget && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/35 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-[#ECEEF2] bg-white p-6 shadow-xl" role="dialog" aria-modal="true" aria-labelledby="archive-invoice-title">
+            <h2 id="archive-invoice-title" className="text-[18px] font-bold text-[#1A1D26]">{archiveTarget.archived ? 'Archiver la facture ?' : 'Restaurer la facture ?'}</h2>
+            <p className="mt-2 text-[13px] text-[#6B7280]">{archiveTarget.invoice.number} {archiveTarget.archived ? 'sera masquée dans son statut courant.' : 'retrouvera l’affichage de son statut courant.'}</p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" disabled={actionBusy} onClick={() => setArchiveTarget(null)} className="rounded-xl border border-[#E6E8EE] px-4 py-2 text-[13px] font-medium">Annuler</button>
+              <button type="button" disabled={actionBusy} onClick={confirmArchive} className="rounded-xl bg-[#7B6EF6] px-4 py-2 text-[13px] font-medium text-white disabled:opacity-50">{actionBusy ? 'Enregistrement…' : archiveTarget.archived ? 'Archiver' : 'Restaurer'}</button>
             </div>
           </div>
         </div>
