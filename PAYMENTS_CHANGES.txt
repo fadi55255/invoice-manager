@@ -1,0 +1,172 @@
+PAYMENTS & BALANCES - CHANGES REPORT
+===================================
+
+1. Summary of tasks
+-------------------
+[x] 1. Backend: record-payment API
+    POST /api/payments validates the payment, derives company_id from the invoice and company, derives recorded_by from the logged-in user, inserts the payment, updates the invoice paid amount/status, and returns the payment, paid total and balance.
+
+[x] 2. Backend: over-payment and cancelled invoice rules
+    Payments above the remaining balance are rejected. Draft, paid and void/cancelled invoices cannot receive payments. Void is the existing database status for a cancelled invoice.
+
+[x] 3. Backend: reusable balance calculation
+    payment.calculations.js uses integer hundredths and calculateBalance/calculatePaid for exact 2-decimal money calculations. It is used by record and overview logic.
+
+[x] 4. Frontend: record-payment form
+    The Paiements screen opens a payment form with invoice, amount, date, method, reference and notes. It shows the selected invoice's remaining balance and performs field validation before submission.
+
+[x] 5. Testing: payment and balance unit tests
+    Vitest was added because the existing server had test files but no test script or declared Vitest/Supertest dependencies. Seven focused tests cover balance, full payment, over-payment, amount <= 0, method, rounding and multiple payments.
+
+[x] 6. Payment method field
+    The form dropdown sends exactly cash, bank_transfer, card or cheque and shows friendly labels.
+
+[x] 7. Backend: payments overview API
+    GET /api/payments/overview returns total, paid, remaining and per-invoice invoiceNumber, total, paid and remaining values.
+
+[x] 8. Frontend: payments overview screen
+    The sidebar Paiements entry opens the new overview screen with summary cards, a non-horizontal table and a button that opens the record-payment form.
+
+2. Files created or modified
+---------------------------
+- server/src/app.js
+  Registered the payments router under /api/payments.
+- server/package.json
+  Added a focused Vitest test script and payment test dependencies.
+- server/package-lock.json
+  Updated dependency lock after installing Vitest and Supertest.
+- server/src/modules/payments/payment.calculations.js
+  Added exact 2-decimal money helpers and allowed payment methods.
+- server/src/modules/payments/payments.schema.js
+  Added Zod validation for invoice, amount, date and method.
+- server/src/modules/payments/payments.repository.js
+  Added transactional payment recording, balance/paid calculations, invoice status updates and overview queries.
+- server/src/modules/payments/payments.service.js
+  Added service validation, archived/status rules, over-balance errors and activity logging.
+- server/src/modules/payments/payments.routes.js
+  Added overview, payable-invoice and record-payment endpoints.
+- server/tests/payments.test.js
+  Added seven payment/balance unit tests.
+- client/src/App.jsx
+  Replaced the payments placeholder route with PaymentsPage.
+- client/src/api/paymentsApi.js
+  Added frontend API calls for overview, payable invoices and payment recording.
+- client/src/pages/PaymentsPage.jsx
+  Added the payments overview and record-payment modal with the existing application design.
+- PAYMENTS_CHANGES.txt
+  This implementation report.
+
+3. API endpoints
+----------------
+POST /api/payments
+Authentication: Bearer token or development auth role.
+Permission: payments.record (admin/accountant).
+Request:
+{
+  "invoice_id": "uuid",
+  "amount": 1250.50,
+  "payment_date": "2026-12-05",
+  "method": "bank_transfer",
+  "reference": "",
+  "notes": ""
+}
+Success 201 example:
+{
+  "data": {
+    "payment": {
+      "id": "uuid",
+      "invoiceId": "uuid",
+      "amount": 1250.5,
+      "paymentDate": "2026-12-05",
+      "method": "bank_transfer",
+      "reference": "",
+      "notes": "",
+      "recordedBy": "uuid",
+      "createdAt": "2026-12-05T22:21:39.957Z"
+    },
+    "paid": 1250.5,
+    "balance": 8749.5
+  }
+}
+
+GET /api/payments/overview
+Permission: payments.read (all active company roles).
+Success 200 example:
+{
+  "data": {
+    "total": 10000,
+    "paid": 1250.5,
+    "remaining": 8749.5,
+    "invoices": [
+      {
+        "invoiceId": "uuid",
+        "invoiceNumber": "INV-2026-0001",
+        "total": 10000,
+        "paid": 1250.5,
+        "remaining": 8749.5,
+        "status": "partially_paid"
+      }
+    ]
+  }
+}
+
+GET /api/payments/payable-invoices
+Permission: payments.read.
+Returns only sent, partially_paid and overdue invoices that still have a remaining balance.
+
+Error cases:
+- 400 VALIDATION_ERROR: invalid invoice UUID, amount, date or method.
+- 400 INVALID_AMOUNT: amount <= 0.
+- 400 INVALID_PAYMENT_METHOD: unsupported method.
+- 400 PAYMENT_EXCEEDS_BALANCE: amount is above remaining balance.
+- 400 INVOICE_NOT_PAYABLE: draft, paid or void/cancelled invoice.
+- 404 INVOICE_NOT_FOUND: invoice does not exist in the logged-in company.
+- 401 UNAUTHORIZED or 403 FORBIDDEN: authentication/permission failure.
+
+4. Manual SQL
+-------------
+No extra SQL file is required. The existing database already provides the payments table and company ownership migration described in the task. The existing invoice total column is invoices.total and the existing cancelled status is invoices.status = 'void'.
+
+If the payments table in a manually deployed database does not already have the payments_method_check constraint, an optional SQL change is:
+
+ALTER TABLE payments
+  DROP CONSTRAINT IF EXISTS payments_method_check;
+
+ALTER TABLE payments
+  ADD CONSTRAINT payments_method_check
+  CHECK (method IN ('cash', 'bank_transfer', 'card', 'cheque'));
+
+5. Running and testing
+----------------------
+PowerShell commands:
+
+cd C:\Users\HP\Desktop\invoice-manager\server
+npm install
+npm test
+npm run dev
+
+cd C:\Users\HP\Desktop\invoice-manager\client
+npm install
+npm run dev
+npm run build
+
+Manual payment flow:
+1. Start the server on port 5000 and the client on port 5173.
+2. Log in or use development authentication.
+3. Open Paiements in the sidebar.
+4. Select Enregistrer un paiement.
+5. Select an invoice with a remaining balance.
+6. Enter an amount, date and one of the four methods.
+7. Enter optional reference/notes and save.
+8. Verify that the green success message appears and that Paid/Remaining and the invoice row update.
+9. Try an amount above the remaining balance and verify a red validation/API error.
+
+6. Assumptions and unfinished items
+-----------------------------------
+- Amount, totals and balances are rounded to 2 decimals using integer hundredths.
+- The overview includes every invoice in the company. Draft, void and fully paid rows may appear with their computed remaining balance.
+- The record form only offers sent, partially_paid and overdue invoices with a positive remaining balance.
+- "Archivée"/cancelled is represented by the existing status 'void'; no separate 'archived' or 'cancelled' status was found.
+- The existing invoices.paid_amount and status are updated after an insert. The source of truth for balance remains the sum of payments plus invoice total.
+- The user was asked to report if anything could not run. The frontend build passed. The focused payment test suite passed 7 tests. A full run of the previously existing Vitest suite exposed pre-existing environment issues: several existing API tests received 401 in the development auth bypass and node:test files were not recognized as Vitest suites. These are not payment implementation failures.
+- No extra SQL migration was added or executed. Existing database constraints and migrations must be present or applied separately.

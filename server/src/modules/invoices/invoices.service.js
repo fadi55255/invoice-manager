@@ -6,7 +6,8 @@ import { computeInvoice } from './invoice.calculations.js';
 import { logActivity } from '../activity-logs/activityLog.js';
 import { generateInvoicePdf } from '../../shared/pdf/pdf.service.js';
 import { sendEmail, pdfAttachment } from '../../shared/email/email.service.js';
-import { buildInvoiceEmail } from '../../shared/email/email.templates.js';
+import { buildInvoiceEmail, buildReminderEmail } from '../../shared/email/email.templates.js';
+import { createManualReminderLog } from '../reminders/reminders.repository.js';
 import { resendInvoiceSchema } from './invoices.schema.js';
 
 export const invoicesService = {
@@ -110,15 +111,23 @@ export const invoicesService = {
       );
     }
 
+    if (!['sent', 'partially_paid', 'overdue'].includes(invoice.status) || Number(invoice.balance) <= 0) {
+      throw new AppError(400, 'Cette facture ne peut pas recevoir de rappel.', 'INVOICE_NOT_ELIGIBLE_FOR_REMINDER');
+    }
+    if (!invoice.contactEmail) throw new AppError(400, 'Le contact associé ne possède pas d’adresse e-mail.', 'MISSING_CONTACT_EMAIL');
+    const reminder = buildReminderEmail({ customerName: invoice.contact?.name || invoice.contactName, invoiceNumber: invoice.number, dueDate: invoice.dueDate, balance: invoice.balance, companyName: invoice.company?.name || process.env.COMPANY_NAME || 'Ma Société', reminderPeriod: 'manual' });
+    await sendEmail({ to: invoice.contactEmail, ...reminder });
+    const reminderLog = await createManualReminderLog({ companyId, invoiceId, recipientEmail: invoice.contactEmail, status: 'sent' });
+
     await logActivity({
       entityType: 'invoice',
       entityId: invoice.id,
       action: 'reminder_sent',
       actor: user,
-      metadata: { number: invoice.number },
+      metadata: { number: invoice.number, source: 'manual' },
     });
 
-    return { invoiceId: invoice.id, number: invoice.number, reminded: true };
+    return { invoiceId: invoice.id, number: invoice.number, reminded: true, lastReminderAt: reminderLog?.sent_at || new Date().toISOString() };
   },
 
   async sendInvoice(companyId, id, user) {

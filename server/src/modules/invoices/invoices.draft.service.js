@@ -143,6 +143,7 @@ export async function getDraftEditorData(id, companyId) {
     [companyId, i.contact_id]
   );
   const n = (v) => Number(v ?? 0);
+  if (!Array.isArray(items.rows)) throw new AppError(503, 'Impossible de charger les lignes de la facture.', 'DRAFT_ITEMS_LOAD_FAILED');
 
   return {
     invoice: {

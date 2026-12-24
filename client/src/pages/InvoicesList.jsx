@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
@@ -691,6 +691,7 @@ export function InvoicesList({
   const [sendTarget, setSendTarget] = useState(null);
   const [archiveTarget, setArchiveTarget] = useState(null);
   const [actionBusy, setActionBusy] = useState(false);
+  const [expandedInvoiceIds, setExpandedInvoiceIds] = useState(() => new Set());
 
   const directionFilter = serverFiltering ? controlledFilters?.direction ?? 'all' : localDirection;
   const statusFilter = serverFiltering ? controlledFilters?.status ?? 'all' : localStatus;
@@ -972,7 +973,8 @@ export function InvoicesList({
                   const isOverduePurchase = dir === 'achat' && invoice.status === 'overdue';
 
                   return (
-                    <tr key={invoice.id} className={isOverduePurchase ? 'bg-[#FEF2F2]/50' : ''}>
+                    <Fragment key={invoice.id}>
+                    <tr className={isOverduePurchase ? 'bg-[#FEF2F2]/50' : ''}>
                       <td className="py-4 px-5 whitespace-nowrap">
                         <p className="font-semibold text-[#1A1D26]">{invoice.number}</p>
                         <p className="text-[11px] text-[#8C93A4]">
@@ -1009,6 +1011,7 @@ export function InvoicesList({
                       </td>
                       <td className="py-4 px-5 text-right">
                         <div className="inline-flex items-center gap-2 text-[#8C93A4]">
+                          <button type="button" title="Afficher les produits" aria-label={`Afficher les produits de ${invoice.number}`} aria-expanded={expandedInvoiceIds.has(invoice.id)} onClick={() => setExpandedInvoiceIds((current) => { const next = new Set(current); next.has(invoice.id) ? next.delete(invoice.id) : next.add(invoice.id); return next; })} className="p-1.5 rounded-lg hover:bg-[#F3F4F8]"><ChevronDown className={`w-4 h-4 transition-transform ${expandedInvoiceIds.has(invoice.id) ? 'rotate-180' : ''}`} /></button>
                           <button type="button" title="Voir la facture" aria-label={`Voir la facture ${invoice.number}`} onClick={() => navigate(`/invoices/${invoice.id}`)} className="p-1.5 rounded-lg hover:bg-[#F3F4F8]">
                             <Eye className="w-4 h-4" />
                           </button>
@@ -1031,6 +1034,8 @@ export function InvoicesList({
                         </div>
                       </td>
                     </tr>
+                    {expandedInvoiceIds.has(invoice.id) && <tr><td colSpan={8} className="bg-[#FAFAFC] px-8 py-3"><div className="space-y-2">{(invoice.items || []).length ? invoice.items.map((item) => <div key={item.id || `${invoice.id}-${item.description}`} className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto_auto] gap-5 text-[12px] text-[#4B5563]"><span>{item.description}</span><span>Qté {item.quantity}</span><span>{formatDZD(item.unitPrice)}</span><span>TVA {item.taxRate}%</span><span className="font-medium">{formatDZD(item.lineTotal)} HT</span></div>) : <p className="text-[12px] text-[#8C93A4]">Aucun produit sur cette facture.</p>}</div></td></tr>}
+                    </Fragment>
                   );
                 })
               )}

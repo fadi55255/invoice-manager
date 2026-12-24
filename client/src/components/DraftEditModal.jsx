@@ -28,6 +28,7 @@ export default function DraftEditModal({ invoiceId, onClose, onSaved }) {
     fetchInvoiceEditor(invoiceId)
       .then(({ invoice: inv, contacts: list }) => {
         if (!alive) return;
+        if (!inv || !Array.isArray(inv.items) || !Array.isArray(list)) throw new Error('Impossible de charger toutes les lignes de la facture. Réessayez avant d’enregistrer.');
         setInvoice(inv);
         setContacts(list);
         setForm({
@@ -183,7 +184,7 @@ export default function DraftEditModal({ invoiceId, onClose, onSaved }) {
         {form && invoice.status === 'draft' && (
           <div className="flex justify-end gap-2 border-t border-[#E5E7EB] px-6 py-4">
             <button type="button" onClick={onClose} className="rounded-[8px] border border-[#E5E7EB] bg-white px-4 py-2.5 text-[14px] font-medium text-[#171717] hover:bg-[#F5F5F7]">Annuler</button>
-            <button type="submit" form="draft-edit-form" disabled={saving}
+            <button type="submit" form="draft-edit-form" disabled={saving || loading || !form}
               className="inline-flex items-center gap-2 rounded-[8px] bg-[#897DF9] px-4 py-2.5 text-[14px] font-medium text-white hover:bg-[#7769E8] focus:outline-none focus:ring-2 focus:ring-[#897DF9] disabled:opacity-50">
               {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Enregistrer
             </button>

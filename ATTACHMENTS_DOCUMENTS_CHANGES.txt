@@ -1,0 +1,347 @@
+INVOICE ATTACHMENTS AND DOCUMENTS
+=================================
+
+SUMMARY
+=======
+
+Task 16 - File storage setup [x]
+The project uses PostgreSQL directly and has no Supabase client or Storage setup.
+Files are stored on the server disk in the git-ignored uploads directory. The SQL
+table uses a composite foreign key so an attachment's company must match its
+invoice.
+
+Task 17 - Attachment API [x]
+Added company-scoped upload, list, download, and delete APIs. Uploads are limited
+to 5 MB by Multer and checked again by the service. Only PDF, PNG, and JPG/JPEG
+content signatures are accepted; DOCX and XLSX are not enabled because the
+project did not already handle those formats.
+
+Task 18 - Invoice page [x]
+Added an Attachments section with upload, drag-and-drop, file details, download,
+and in-page delete confirmation. The page checks file size and type before
+uploading and shows loading, error, and success messages. Added in-page resend
+confirmation and messages, and hid PDF actions for drafts.
+
+Task 22 - Sent invoice PDF [x]
+The existing PDFKit invoice generator is reused. PDF downloads are allowed for
+sales invoices whose status is not draft: sent, partially_paid, paid, overdue,
+and void. Draft invoices return INVOICE_NOT_SENT. Purchase invoices remain
+unavailable because the existing PDF generator supports sales invoices only.
+The PDF includes company and customer details, line items, totals, paid amount,
+and remaining balance.
+
+Task 23 - Resend invoice email [x]
+Added resend with an optional validated recipient and message. Resend is allowed
+for sent, partially_paid, paid, and overdue invoices, and is refused for draft
+and void invoices. It attaches the generated PDF, logs the action, and does not
+change invoice status. In development without SMTP_HOST, the email is logged to
+the server console instead of being sent.
+
+
+FILES CREATED OR MODIFIED
+=========================
+
+ATTACHMENTS_DOCUMENTS_CHANGES.txt
+This handoff lists the changes, endpoints, setup steps, run commands, and manual
+test guide.
+
+client/src/api/api.js
+The common API helper now supports multipart form uploads without setting an
+incorrect JSON content type, and it can return binary responses.
+
+client/src/api/attachmentsApi.js
+Added API calls to list, upload, download, and delete invoice attachments.
+
+client/src/api/invoicesApi.js
+Added the resend invoice API call.
+
+client/src/components/InvoiceDraftTools.jsx
+Updated the PDF action description; drafts no longer offer a PDF preview.
+
+client/src/components/PdfButton.jsx
+Hides the PDF preview action for drafts and purchase invoices.
+
+client/src/pages/InvoiceDetailsPage.jsx
+Added attachment management, client checks, in-page delete confirmation, and
+resend confirmation. The PDF action is now shown only for non-draft sales
+invoices.
+
+client/src/pages/InvoicesList.jsx
+The invoice list now hides PDF download actions for drafts and purchase invoices.
+
+server/.env.example
+Added documented UPLOADS_DIR and SMTP/MAIL_FROM placeholders. No real secrets
+were added.
+
+server/sql/invoice_attachments.sql
+Added the ready-to-run table, company-matching invoice foreign key, indexes,
+size/type constraints, and row-level security setup.
+
+server/src/app.js
+Mounted the new authenticated attachment download/delete router.
+
+server/src/config/env.js
+Added the uploads directory and SMTP settings from environment variables.
+
+server/src/modules/attachments/attachments.schema.js
+Added UUID parameter validation for attachment and invoice routes.
+
+server/src/modules/attachments/attachments.storage.js
+Added random storage filenames, safe path resolution, original-name sanitizing,
+magic-byte detection, and disk read/write/delete functions.
+
+server/src/modules/attachments/attachments.upload.js
+Added in-memory multipart upload middleware with a 5 MB file limit and clear
+upload errors.
+
+server/src/modules/attachments/attachments.repository.js
+Added PostgreSQL queries for invoice existence and attachment metadata. Every
+attachment query is limited by company_id.
+
+server/src/modules/attachments/attachments.service.js
+Added attachment validation, storage/repository coordination, 404 handling, and
+activity logging.
+
+server/src/modules/attachments/attachments.routes.js
+Added authenticated, permission-checked download and delete endpoints.
+
+server/src/modules/invoices/invoices.draft.routes.js
+Removed the former unrestricted draft PDF route so the sent-invoice PDF gate is
+the single route handling /:id/pdf.
+
+server/src/modules/invoices/invoices.repository.js
+Added issueDate to the invoice detail result for email content.
+
+server/src/modules/invoices/invoices.routes.js
+Added invoice PDF, resend, attachment upload, and attachment list routes.
+
+server/src/modules/invoices/invoices.schema.js
+Added Zod validation for optional resend email and message fields.
+
+server/src/modules/invoices/invoices.service.js
+Added PDF eligibility and resend logic, customer-email validation, email error
+mapping, and resend activity logging.
+
+server/src/shared/email/email.service.js
+Reuses the existing Nodemailer service and logs email details in development
+when SMTP_HOST is unset.
+
+server/src/shared/email/email.templates.js
+Added the optional, HTML-escaped message to the invoice email template.
+
+server/src/shared/pdf/pdf.service.js
+Reuses the existing PDFKit generator, scopes line item reads to the company,
+uses company details from the database, and calculates paid/balance values with
+the existing payment calculation helpers.
+
+server/tests/invoice-documents.test.js
+Added focused tests for the upload boundary, type signatures, filename
+sanitizing, company isolation, PDF status, resend validation, and email cases.
+
+
+API ENDPOINTS
+=============
+
+Common requirements: a signed-in active company member is required. Read
+operations use invoices.read; uploads and deletes use invoices.update; resend
+uses invoices.send. Other companies' invoices and attachments appear not found.
+
+POST /api/invoices/:invoiceId/attachments
+Request: multipart/form-data with a single field named "file".
+Success (201):
+  {"data":{"id":"attachment-uuid","invoiceId":"invoice-uuid",
+  "originalName":"receipt.pdf","mimeType":"application/pdf","sizeBytes":1234,
+  "uploadedBy":{"id":"user-uuid","name":"Alaa","email":"alaa@example.com"},
+  "createdAt":"2026-12-14T12:00:00.000Z"}}
+Errors: 400 NO_FILE_PROVIDED, 400 UNSUPPORTED_FILE_TYPE, 404 INVOICE_NOT_FOUND,
+413 FILE_TOO_LARGE. Authentication and permission errors are also possible.
+
+GET /api/invoices/:invoiceId/attachments
+Request: no body.
+Success (200):
+  {"data":[{"id":"attachment-uuid","invoiceId":"invoice-uuid",
+  "originalName":"receipt.pdf","mimeType":"application/pdf","sizeBytes":1234,
+  "uploadedBy":{"id":"user-uuid","name":"Alaa","email":"alaa@example.com"},
+  "createdAt":"2026-12-14T12:00:00.000Z"}]}
+Errors: 404 INVOICE_NOT_FOUND. Authentication and permission errors are also
+possible.
+
+GET /api/attachments/:id/download
+Request: no body.
+Success (200): raw file bytes with the detected Content-Type and a safe download
+filename in Content-Disposition.
+Errors: 404 ATTACHMENT_NOT_FOUND, including an attachment from another company.
+Authentication and permission errors are also possible.
+
+DELETE /api/attachments/:id
+Request: no body.
+Success (200): {"data":{"id":"attachment-uuid"}}
+Errors: 404 ATTACHMENT_NOT_FOUND, including an attachment from another company.
+Authentication and permission errors are also possible.
+
+GET /api/invoices/:invoiceId/pdf
+Request: no body.
+Success (200): raw PDF bytes; Content-Type is application/pdf and the filename
+is based on the invoice number, for example INV-2026-0001.pdf.
+Errors: 400 INVOICE_NOT_SENT for drafts, 400 PDF_NOT_AVAILABLE for purchase
+invoices, 404 INVOICE_NOT_FOUND. Authentication and permission errors are also
+possible. All statuses other than draft are accepted for sales invoices,
+including void, as requested by the status definition.
+
+POST /api/invoices/:invoiceId/resend
+Request (optional JSON):
+  {"to":"customer@example.com","message":"Please see your invoice attached."}
+If "to" is omitted, the customer's email on the invoice is used. If the message
+is omitted, the standard invoice email is used.
+Success (200):
+  {"data":{"invoiceId":"invoice-uuid","invoiceNumber":"INV-2026-0001",
+  "to":"customer@example.com"}}
+Errors: 400 VALIDATION_ERROR for an invalid email/message, 400 INVOICE_NOT_SENT
+for draft or void invoices, 400 CUSTOMER_EMAIL_MISSING when no recipient is
+available, 502 EMAIL_SEND_FAILED when sending fails, and 404 INVOICE_NOT_FOUND.
+Purchase invoices may return PDF_NOT_AVAILABLE from the existing PDF generator.
+Authentication and permission errors are also possible.
+
+
+MANUAL STEPS BEFORE USE
+=======================
+
+1. Apply the existing database schema migrations first, including the company
+   ownership migration that adds the unique invoices(company_id, id) key.
+
+2. Run the new SQL file against the same PostgreSQL database used by the server.
+   In the database SQL editor, paste the complete contents of:
+   server/sql/invoice_attachments.sql
+   Or, from PowerShell after DATABASE_URL is set in that shell, run:
+   Set-Location C:\Users\HP\Desktop\invoice-manager\server
+   psql $env:DATABASE_URL -f .\sql\invoice_attachments.sql
+
+3. There is no Supabase bucket to create. The server writes files under the
+   directory configured by UPLOADS_DIR (default: ./uploads relative to the
+   server process working directory). The existing .gitignore already ignores
+   uploads directories. Keep this directory private and backed up with the
+   server; do not serve it as a public static directory.
+
+4. Add or confirm these values in server/.env. Replace placeholders with your
+   own SMTP settings only if real email delivery is wanted:
+   UPLOADS_DIR="./uploads"
+   SMTP_HOST=""
+   SMTP_PORT=587
+   SMTP_SECURE=false
+   SMTP_USER=""
+   SMTP_PASS=""
+   MAIL_FROM="Invoice Manager <no-reply@example.com>"
+   In development, an empty SMTP_HOST logs the email to the server console.
+   For production, configure SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, and
+   MAIL_FROM. Never commit the real .env file or SMTP credentials.
+
+
+RUNNING THE APP AND TESTS (POWERSHELL)
+======================================
+
+Start the server in one PowerShell window:
+Set-Location C:\Users\HP\Desktop\invoice-manager\server
+npm run dev
+
+Start the client in another PowerShell window:
+Set-Location C:\Users\HP\Desktop\invoice-manager\client
+npm run dev
+
+Run the new document tests:
+Set-Location C:\Users\HP\Desktop\invoice-manager\server
+npm exec vitest -- run tests/invoice-documents.test.js
+
+Run the existing configured server test:
+Set-Location C:\Users\HP\Desktop\invoice-manager\server
+npm test
+
+Build the client:
+Set-Location C:\Users\HP\Desktop\invoice-manager\client
+npm run build
+
+
+TEST GUIDE FOR ALAA
+===================
+
+Before testing, apply the SQL, set server/.env, start both app processes, and
+sign in as an admin or accountant. Use a sales invoice when testing PDF/email.
+
+1. Upload a valid PDF
+Open an invoice detail page, choose Upload file, and select a real PDF smaller
+than or equal to 5 MB. Expected: a green success message, and the file appears
+with its name, size, date, and uploader. Try a valid file of exactly 5 MB too;
+the server accepts the limit.
+
+2. Upload a file over 5 MB
+Select a file larger than 5 MB. Expected: a clear red size error and no
+attachment added. The browser prevents the normal UI request; the automated
+test also verifies the server middleware returns HTTP 413 FILE_TOO_LARGE for
+5 MB plus one byte.
+
+3. Upload a forbidden type
+Select a DOCX, XLSX, or other unsupported file. Expected: a clear red type error.
+For a server-side content check, submit a text file renamed to .pdf using an API
+client. Expected: HTTP 400 UNSUPPORTED_FILE_TYPE because its bytes are not a PDF.
+
+4. Download an attachment
+Use the download icon on an existing attachment. Expected: the browser downloads
+the original filename and the content matches the uploaded file.
+
+5. Delete an attachment
+Choose the trash icon, then use the in-page confirmation. Expected: the
+attachment disappears and a green deletion message appears. No browser confirm
+dialog should open.
+
+6. Download a sent invoice PDF
+Open a sales invoice in sent, partially_paid, paid, or overdue status and choose
+Download PDF. Expected: a PDF downloads with a clean invoice-number filename
+and shows company/customer details, dates, line items, totals, amount paid, and
+remaining balance.
+
+7. Try the PDF of a draft invoice
+Open a draft invoice. Expected: no PDF download action is shown. If you request
+GET /api/invoices/:invoiceId/pdf directly, the server returns HTTP 400
+INVOICE_NOT_SENT.
+
+8. Resend an invoice by email
+Open a non-void, non-draft sales invoice with a customer email and choose
+Resend by email, then Confirm resend. Expected: a success message, a resend
+activity entry, and no invoice status change. With SMTP configured, check the
+recipient mailbox and PDF attachment. In development without SMTP_HOST, check
+the server console for the logged email.
+
+9. Resend with a missing customer email
+Use an eligible invoice whose customer has no email, then confirm resend.
+Expected: a red CUSTOMER_EMAIL_MISSING message and no email sent. An API request
+with an invalid override email should return HTTP 400 VALIDATION_ERROR.
+
+
+ASSUMPTIONS, DEPENDENCIES, AND CHECKS
+=====================================
+
+Assumptions:
+- "Sent" for PDF eligibility means every status except draft, exactly as defined
+  in the request. Therefore the PDF endpoint also accepts void invoices.
+- Resend follows the separate instruction to refuse void invoices. Its allowed
+  statuses are sent, partially_paid, paid, and overdue.
+- Existing PDF generation supports sales invoices only, so purchase invoices
+  continue to receive PDF_NOT_AVAILABLE.
+- Only PDF, PNG, and JPEG are enabled. DOCX/XLSX were not found in existing
+  project code.
+- UPLOADS_DIR is relative to the server process working directory unless an
+  absolute path is configured.
+
+Dependencies:
+- No package dependencies were added. Existing Multer, PDFKit, Nodemailer, and
+  pg packages are reused.
+
+Validation completed:
+- New invoice document tests: 11 passed.
+- Configured server payments test: 7 passed.
+- Client production build: passed.
+- Server app/routes import check: passed.
+- ESLint passed for the changed client files other than InvoicesList.jsx.
+  Linting InvoicesList.jsx reports existing unused variables and a
+  setState-in-effect issue elsewhere in that file; these unrelated issues were
+  not changed.
+- Database SQL was not run; it must be applied manually as described above.
