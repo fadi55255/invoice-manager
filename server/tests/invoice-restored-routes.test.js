@@ -56,6 +56,7 @@ function setupDb(user, { invoiceFound = true } = {}) {
       if (sql.includes('FOR UPDATE')) return { rowCount: invoiceFound ? 1 : 0, rows: invoiceFound ? [{ ...invoiceRow, status: 'draft', void_status: null, void_reason: 'duplicate', is_overdue: false, has_balance: true }] : [] };
       return { rowCount: invoiceFound ? 1 : 0, rows: invoiceFound ? [invoiceRow] : [] };
     }
+    if (sql.includes('SELECT description, quantity, unit_price, tax_rate, line_total, line_tax')) return { rowCount: 1, rows: [{ description: 'Existing service', quantity: '2', unit_price: '50', tax_rate: '19', line_total: '100', line_tax: '19' }] };
     if (sql.includes('FROM invoice_items')) return { rowCount: 0, rows: [] };
     if (sql.includes('FROM payments')) return { rowCount: 0, rows: [] };
     if (sql.includes('FROM contacts') && sql.includes('SELECT id FROM contacts')) return { rowCount: 1, rows: [{ id: invoiceRow.contact_id }] };
@@ -66,6 +67,7 @@ function setupDb(user, { invoiceFound = true } = {}) {
     if (sql.includes('INSERT INTO invoice_attachments')) return { rowCount: 1, rows: [{ id: ID, invoice_id: ID, original_name: 'file.pdf', mime_type: 'application/pdf', size_bytes: 5, uploaded_by: user.id, created_at: new Date(), storage_path: `${COMPANY}/${ID}.pdf` }] };
     if (sql.includes('SELECT id FROM invoices WHERE id = $1 AND company_id = $2')) return { rowCount: invoiceFound ? 1 : 0, rows: invoiceFound ? [{ id: ID }] : [] };
     if (sql.includes('SELECT id, number, status, direction, contact_id')) return { rowCount: invoiceFound ? 1 : 0, rows: invoiceFound ? [{ id: ID, number: invoiceRow.number, status: 'draft', direction: 'vente', contact_id: invoiceRow.contact_id, issue_date: '2026-01-01', due_date: '2027-01-01', notes: '', subtotal: 100, tax_total: 19, total: 119, paid_amount: 0, balance: 119 }] : [] };
+    if (sql.includes('SELECT description, quantity, unit_price, tax_rate, line_total, line_tax')) return { rowCount: 1, rows: [{ description: 'Existing service', quantity: '2', unit_price: '50', tax_rate: '19', line_total: '100', line_tax: '19' }] };
     return { rowCount: 1, rows: [] };
   });
 }
@@ -173,5 +175,12 @@ describe('restored invoice routes', () => {
     expect(itemQuery[1]).toEqual([ID, COMPANY]);
     expect(paymentQuery[1]).toEqual([ID, COMPANY]);
     expect(activityQuery[1]).toEqual([COMPANY, ID]);
+  });
+
+  it('returns saved draft lines through the editor API with editable numeric fields', async () => {
+    const admin = USER('admin'); setupDb(admin);
+    const res = await request(app).get(`/api/invoices/${ID}/editor`).set('Authorization', `Bearer ${token(admin)}`);
+    expect(res.status).toBe(200);
+    expect(res.body.data.invoice.items).toEqual([{ description: 'Existing service', quantity: 2, unitPrice: 50, taxRate: 19, lineTotal: 100, lineTax: 19 }]);
   });
 });

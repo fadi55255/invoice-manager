@@ -549,8 +549,24 @@ export const invoicesRepository = {
 
     const s = summaryRes.rows[0];
 
+    const invoiceIds = rowsRes.rows.map((row) => row.id);
+    const itemRes = invoiceIds.length
+      ? await query(
+          `SELECT invoice_id, id, description, quantity, unit_price, tax_rate, line_total, line_tax
+           FROM invoice_items WHERE invoice_id = ANY($1::uuid[])
+           ORDER BY invoice_id, sort_order, id`,
+          [invoiceIds]
+        )
+      : { rows: [] };
+    const itemsByInvoice = new Map();
+    for (const item of itemRes.rows) {
+      const items = itemsByInvoice.get(item.invoice_id) || [];
+      items.push({ id: item.id, description: item.description, quantity: Number(item.quantity), unitPrice: Number(item.unit_price), taxRate: Number(item.tax_rate), lineTotal: Number(item.line_total), lineTax: Number(item.line_tax) });
+      itemsByInvoice.set(item.invoice_id, items);
+    }
+
     return {
-      data: rowsRes.rows.map(mapInvoiceRow),
+      data: rowsRes.rows.map((row) => ({ ...mapInvoiceRow(row), items: itemsByInvoice.get(row.id) || [] })),
       pagination: {
         page: filters.page,
         limit: filters.limit,

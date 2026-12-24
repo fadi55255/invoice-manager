@@ -12,15 +12,33 @@ function getTransporter() {
       'EMAIL_NOT_CONFIGURED'
     );
   }
+  if (!env.smtp.user || !env.smtp.pass || !env.smtp.from) {
+    throw new AppError(503, 'Configuration SMTP incomplète. Renseignez SMTP_USER, SMTP_PASS et MAIL_FROM.', 'EMAIL_NOT_CONFIGURED');
+  }
   if (!transporter) {
     transporter = nodemailer.createTransport({
       host: env.smtp.host,
       port: env.smtp.port,
       secure: env.smtp.secure,
-      auth: env.smtp.user ? { user: env.smtp.user, pass: env.smtp.pass } : undefined,
+      auth: { user: env.smtp.user, pass: env.smtp.pass },
     });
   }
   return transporter;
+}
+
+export async function verifyEmailConnection() {
+  if (!env.smtp?.host) {
+    console.info('[email] SMTP non configuré; l’envoi sera journalisé en développement.');
+    return false;
+  }
+  try {
+    await getTransporter().verify();
+    console.info('[email] Connexion SMTP vérifiée.');
+    return true;
+  } catch (error) {
+    console.error('[email] Vérification SMTP échouée:', error?.message || 'erreur inconnue');
+    return false;
+  }
 }
 
 /**

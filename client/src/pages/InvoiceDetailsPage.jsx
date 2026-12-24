@@ -663,6 +663,7 @@ export default function InvoiceDetailsPage() {
                 <th className="px-3 py-3 text-right">Prix unitaire</th>
                 <th className="px-3 py-3 text-right">TVA</th>
                 <th className="px-5 py-3 text-right">Total HT</th>
+                <th className="px-5 py-3 text-right">Total TTC</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F0F1F3] text-[13px]">
@@ -673,6 +674,7 @@ export default function InvoiceDetailsPage() {
                   <td className="px-3 py-3 text-right">{formatDZD(item.unitPrice)}</td>
                   <td className="px-3 py-3 text-right">{item.taxRate} %</td>
                   <td className="px-5 py-3 text-right font-medium">{formatDZD(item.lineTotal)}</td>
+                  <td className="px-5 py-3 text-right font-medium">{formatDZD(item.lineTotal + item.lineTax)}</td>
                 </tr>
               ))}
             </tbody>

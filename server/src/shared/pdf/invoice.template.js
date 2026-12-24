@@ -52,27 +52,29 @@ export function buildInvoicePdf({ company, invoice, items }) {
     for (const l of lines) { doc.text(l, 50, by, { width: 280 }); by += 14; }
 
     // ---- Items table
-    const col = { desc: 58, qty: 290, price: 340, vat: 415, total: 465 };
+    const col = { desc: 58, qty: 270, price: 315, vat: 390, total: 430, totalTax: 495 };
     let y = Math.max(by + 20, 270);
     const header = (yy) => {
       doc.rect(50, yy, 495, 24).fill(HEAD_BG);
       doc.font('Helvetica-Bold').fontSize(9).fillColor(MUTED);
       doc.text('Description', col.desc, yy + 8).text('Qté', col.qty, yy + 8)
         .text('Prix unitaire', col.price, yy + 8).text('TVA', col.vat, yy + 8)
-        .text('Total HT', col.total, yy + 8, { width: 75, align: 'right' });
+        .text('Total HT', col.total, yy + 8, { width: 55, align: 'right' })
+        .text('Total TTC', col.totalTax, yy + 8, { width: 50, align: 'right' });
     };
     header(y);
     y += 32;
 
     doc.font('Helvetica').fontSize(10).fillColor(TEXT);
     for (const it of items) {
-      const h = Math.max(doc.heightOfString(it.description, { width: 220 }), 14);
+      const h = Math.max(doc.heightOfString(it.description, { width: 195 }), 14);
       if (y + h > 700) { doc.addPage(); y = 50; header(y); y += 32; doc.font('Helvetica').fontSize(10).fillColor(TEXT); }
-      doc.text(it.description, col.desc, y, { width: 220 });
+      doc.text(it.description, col.desc, y, { width: 195 });
       doc.text(String(Number(it.quantity)), col.qty, y);
       doc.text(money(it.unit_price), col.price, y, { width: 70 });
       doc.text(`${Number(it.tax_rate)} %`, col.vat, y);
-      doc.text(money(it.line_total), col.total, y, { width: 75, align: 'right' });
+      doc.text(money(it.line_total), col.total, y, { width: 55, align: 'right' });
+      doc.text(money(Number(it.line_total) + Number(it.line_tax)), col.totalTax, y, { width: 50, align: 'right' });
       y += h + 8;
       doc.moveTo(50, y - 3).lineTo(545, y - 3).strokeColor(BORDER).stroke();
     }

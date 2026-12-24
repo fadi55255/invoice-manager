@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   findByIdWithDetails: vi.fn(),
   sendEmail: vi.fn(),
   logActivity: vi.fn(),
+  createManualReminderLog: vi.fn(),
 }));
 
 vi.mock('../src/config/pool.js', () => ({
@@ -26,6 +27,7 @@ vi.mock('../src/shared/email/email.service.js', () => ({
 vi.mock('../src/modules/activity-logs/activityLog.js', () => ({
   logActivity: mocks.logActivity,
 }));
+vi.mock('../src/modules/reminders/reminders.repository.js', () => ({ createManualReminderLog: mocks.createManualReminderLog }));
 
 import app from '../src/app.js';
 import { env } from '../src/config/env.js';
@@ -72,6 +74,9 @@ const SAMPLE_INVOICE = {
   direction: 'vente',
   status: 'overdue',
   balance: 1500,
+  contactEmail: 'client@example.com',
+  contact: { name: 'Client' },
+  company: { name: 'Invoice Co' },
 };
 
 function setupAuthMock(user) {
@@ -89,8 +94,10 @@ describe('POST /api/invoices/:id/reminder', () => {
     mocks.findByIdWithDetails.mockReset();
     mocks.sendEmail.mockReset();
     mocks.logActivity.mockReset();
+    mocks.createManualReminderLog.mockReset();
     mocks.findByIdWithDetails.mockResolvedValue(SAMPLE_INVOICE);
     mocks.logActivity.mockResolvedValue(undefined);
+    mocks.createManualReminderLog.mockResolvedValue({ sent_at: '2026-12-24T00:00:00.000Z' });
   });
 
   it('returns 403 for a viewer and does not send or log anything', async () => {
@@ -126,6 +133,7 @@ describe('POST /api/invoices/:id/reminder', () => {
         invoiceId: INVOICE_ID,
         number: SAMPLE_INVOICE.number,
         reminded: true,
+        lastReminderAt: '2026-12-24T00:00:00.000Z',
       });
       expect(mocks.findByIdWithDetails).toHaveBeenCalledWith(COMPANY_ID, INVOICE_ID);
       expect(mocks.logActivity).toHaveBeenCalledWith(
@@ -136,7 +144,18 @@ describe('POST /api/invoices/:id/reminder', () => {
           actor: expect.objectContaining({ id: user.id, company_id: COMPANY_ID }),
         })
       );
-      expect(mocks.sendEmail).not.toHaveBeenCalled();
+      expect(mocks.sendEmail).toHaveBeenCalledTimes(1);
+      expect(mocks.createManualReminderLog).toHaveBeenCalledWith(expect.objectContaining({ companyId: COMPANY_ID, invoiceId: INVOICE_ID, status: 'sent' }));
     }
   );
+
+  it('does not record reminder success when mail delivery fails', async () => {
+    setupAuthMock(USERS.admin);
+    mocks.findByIdWithDetails.mockResolvedValue({ ...SAMPLE_INVOICE, contactEmail: 'client@example.com' });
+    mocks.sendEmail.mockRejectedValue(new Error('SMTP authentication failed'));
+    const res = await request(app).post(`/api/invoices/${INVOICE_ID}/reminder`).set('Authorization', `Bearer ${makeToken(USERS.admin)}`).send({});
+    expect(res.status).toBe(500);
+    expect(mocks.createManualReminderLog).not.toHaveBeenCalled();
+    expect(mocks.logActivity).not.toHaveBeenCalled();
+  });
 });
