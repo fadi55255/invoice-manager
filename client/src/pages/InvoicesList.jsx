@@ -17,18 +17,18 @@ import {
   ChevronLeft,
   ChevronRight,
   Eye,
+  Loader2,
   Pencil,
   Trash2,
   X,
 } from 'lucide-react';
 import {
-  exportInvoicesToCSV,
   formatDateFR,
   formatDZD,
   INVOICE_STATUS_LABELS,
 } from '../utils/formatters';
 import { AvatarInitial, InvoiceStatusBadge } from '../components/Badges';
-import { archiveInvoice, createInvoice, describeApiError, downloadInvoicePdf, restoreInvoice, sendInvoice, updateDraftInvoice } from '../api/invoicesApi';
+import { archiveInvoice, createInvoice, describeApiError, downloadInvoicePdf, exportInvoicesCsv, restoreInvoice, sendInvoice, updateDraftInvoice } from '../api/invoicesApi';
 import { useAuth } from '../context/AuthContext';
 
 const PAGE_SIZE = 8;
@@ -692,6 +692,8 @@ export function InvoicesList({
   const [archiveTarget, setArchiveTarget] = useState(null);
   const [actionBusy, setActionBusy] = useState(false);
   const [expandedInvoiceIds, setExpandedInvoiceIds] = useState(() => new Set());
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
 
   const directionFilter = serverFiltering ? controlledFilters?.direction ?? 'all' : localDirection;
   const statusFilter = serverFiltering ? controlledFilters?.status ?? 'all' : localStatus;
@@ -725,6 +727,37 @@ export function InvoicesList({
     () => invoices.map((inv) => (patches[inv.id] ? { ...inv, ...patches[inv.id] } : inv)),
     [invoices, patches]
   );
+
+  // Exports every invoice matching the current filters (all pages), from the server.
+  const handleExport = async () => {
+    if (dateFrom && dateTo && dateFrom > dateTo) {
+      setExportError('La date de début doit être antérieure ou égale à la date de fin.');
+      return;
+    }
+    setExporting(true);
+    setExportError('');
+    try {
+      const { count, truncated } = await exportInvoicesCsv({
+        status: statusFilter,
+        direction: directionFilter,
+        q: serverFiltering ? controlledFilters?.q : searchInput,
+        dateFrom,
+        dateTo,
+        dateField,
+        period: periodFilter,
+        contactId: controlledFilters?.contactId,
+        sortBy: controlledFilters?.sortBy,
+        sortOrder: controlledFilters?.sortOrder,
+      });
+      if (count === 0) setToast('Aucune facture ne correspond aux filtres : le fichier ne contient que les en-têtes.');
+      else if (truncated) setToast(`Export limité aux ${count} premières factures. Affinez les filtres pour tout exporter.`);
+      else setToast(count === null ? 'Export CSV téléchargé.' : `${count} facture${count > 1 ? 's' : ''} exportée${count > 1 ? 's' : ''} en CSV.`);
+    } catch (error) {
+      setExportError(describeApiError(error));
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const handlePdfDownload = async (invoice) => {
     try {
@@ -834,14 +867,18 @@ export function InvoicesList({
           <p className="text-[12.5px] text-[#8C93A4] mt-0.5">Factures de vente (INV-) et d’achat (PUR-).</p>
         </div>
         <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => exportInvoicesToCSV(allInvoices)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-[#E6E8EE] text-[#1A1D26] text-[13px] font-medium"
-          >
-            <Download className="w-4 h-4 text-[#4B5563]" />
-            <span>Exporter CSV</span>
-          </button>
+          {can('invoices.export') && (
+            <button
+              type="button"
+              onClick={handleExport}
+              disabled={exporting}
+              title="Exporter toutes les factures correspondant aux filtres actuels"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-[#E6E8EE] text-[#1A1D26] text-[13px] font-medium hover:bg-[#F5F5F7] disabled:opacity-60 disabled:cursor-wait"
+            >
+              {exporting ? <Loader2 className="w-4 h-4 animate-spin text-[#4B5563]" /> : <Download className="w-4 h-4 text-[#4B5563]" />}
+              <span>{exporting ? 'Export…' : 'Exporter CSV'}</span>
+            </button>
+          )}
           {!readOnly && (
             <button
                 type="button"
@@ -854,6 +891,16 @@ export function InvoicesList({
           )}
         </div>
       </div>
+
+      {exportError && (
+        <div role="alert" className="flex items-start gap-2.5 rounded-xl border border-[#E57373] bg-[#E57373]/10 px-4 py-3 text-[13px] text-[#B91C1C]">
+          <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+          <span className="flex-1">{exportError}</span>
+          <button type="button" onClick={() => setExportError('')} aria-label="Fermer" className="p-0.5 rounded-md hover:bg-black/5">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-12">
         <div className="min-w-0 rounded-2xl bg-gradient-to-br from-[#7B6EF6] to-[#9C8DFC] p-5 text-white xl:col-span-4">

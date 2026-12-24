@@ -35,6 +35,7 @@ Invoice Manager has three roles inside a company. A user only ever sees and chan
 | | Request an invoice void (`invoices.void_request`) | ✅ | ✅ | ❌ |
 | | Void / archive an invoice (`invoices.void`) | ✅ | ❌ | ❌ |
 | **Payments** | View payments (`payments.read`) | ✅ | ✅ | ✅ |
+| | Export payments CSV (`payments.export`) | ✅ | ✅ | ✅ |
 | | Record a payment (`payments.record`) | ✅ | ✅ | ❌ |
 | | Send overdue reminders (`reminders.send`) | ✅ | ✅ | ❌ |
 | **Reports** | Dashboard & reports (`reports.read`) | ✅ | ✅ | ✅ |

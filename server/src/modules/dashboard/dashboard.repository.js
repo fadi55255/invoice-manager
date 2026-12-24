@@ -1,6 +1,15 @@
 import { query } from '../../config/pool.js';
+import { invoicesRepository } from '../invoices/invoices.repository.js';
 
 export const dashboardRepository = {
+  /**
+   * Marks sent / partially paid invoices whose due date has passed as "overdue"
+   * (same rule as the invoice list), so the status breakdown is never stale.
+   */
+  async syncOverdueStatuses(companyId) {
+    return invoicesRepository.syncOverdueStatuses(companyId);
+  },
+
   /** Every invoice of the company, with only the columns the dashboard needs. */
   async listInvoices(companyId) {
     const result = await query(
