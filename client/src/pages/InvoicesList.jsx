@@ -1,11 +1,10 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   Archive,
   ArchiveRestore,
   ArrowLeft,
-  Calendar,
   CheckCircle2,
   Download,
   Filter,
@@ -691,7 +690,6 @@ export function InvoicesList({
   const [sendTarget, setSendTarget] = useState(null);
   const [archiveTarget, setArchiveTarget] = useState(null);
   const [actionBusy, setActionBusy] = useState(false);
-  const [expandedInvoiceIds, setExpandedInvoiceIds] = useState(() => new Set());
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
 
@@ -971,44 +969,33 @@ export function InvoicesList({
                 <option key={k} value={k}>{v}</option>
               ))}
             </select>
+            {(directionFilter !== 'all' || statusFilter !== 'all' || dateFrom || dateTo || periodFilter !== 'all' || searchInput) && (
+              <button type="button" onClick={handleResetFilters} className="inline-flex items-center gap-1 text-[#6B5CE7] font-medium">
+                <RotateCcw className="w-3.5 h-3.5" /> Réinitialiser
+              </button>
+            )}
           </div>
-        </div>
-
-        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2.5 border-t border-[#F2F3F7] pt-3 text-[12.5px]">
-          <Calendar className="w-3.5 h-3.5 text-[#7B6EF6]" />
-          <select value={dateField} onChange={(e) => updateFilter({ dateField: e.target.value })} className="max-w-full rounded-xl border border-[#E6E8EE] bg-[#FAFAFC] px-2.5 py-1.5">
-            <option value="issueDate">Date d&apos;émission</option>
-            <option value="dueDate">Date d&apos;échéance</option>
-          </select>
-          <input type="date" value={dateFrom} onChange={(e) => updateFilter({ dateFrom: e.target.value })} className="max-w-full rounded-xl border border-[#E6E8EE] px-2.5 py-1.5" />
-          <input type="date" value={dateTo} onChange={(e) => updateFilter({ dateTo: e.target.value })} className="max-w-full rounded-xl border border-[#E6E8EE] px-2.5 py-1.5" />
-          {(directionFilter !== 'all' || statusFilter !== 'all' || dateFrom || dateTo || searchInput) && (
-            <button type="button" onClick={handleResetFilters} className="inline-flex items-center gap-1 text-[#6B5CE7] font-medium ml-auto">
-              <RotateCcw className="w-3.5 h-3.5" /> Réinitialiser
-            </button>
-          )}
         </div>
       </div>
 
       <div className="w-full max-w-full min-w-0 overflow-hidden rounded-2xl border border-[#ECEEF2] bg-white">
-        <div className="w-full max-w-full min-w-0 overflow-x-auto">
-          <table className="w-full min-w-[940px] text-left border-collapse">
+        <table className="w-full table-fixed text-left border-collapse">
             <thead>
               <tr className="bg-[#FAFAFC] border-b border-[#F0F1F5] text-[12px] font-medium text-[#7A8194]">
-                <th className="py-3.5 px-5">N° facture</th>
-                <th className="py-3.5 px-4">Contact</th>
-                <th className="py-3.5 px-4 hidden xl:table-cell">Émission</th>
-                <th className="py-3.5 px-4 hidden md:table-cell">Échéance</th>
-                <th className="py-3.5 px-4 text-right">Total</th>
-                <th className="py-3.5 px-4 text-right">Solde</th>
-                <th className="py-3.5 px-5">Statut</th>
-                <th className="py-3.5 px-5 text-right"><span className="sr-only">Actions</span></th>
+                <th className="w-[16%] py-3 px-2 sm:w-[15%] md:w-[12%] lg:w-[10%] xl:w-[12%] sm:px-3">N° facture</th>
+                <th className="w-[40%] py-3 px-2 sm:w-[36%] md:w-[24%] lg:w-[18%] xl:w-[20%] sm:px-3">Contact</th>
+                <th className="hidden py-3 px-2 xl:table-cell xl:w-[8%]">Émission</th>
+                <th className="hidden py-3 px-1 text-[11px] lg:table-cell lg:w-[8%] xl:w-[8%]">Échéance</th>
+                <th className="hidden py-3 px-2 text-right md:table-cell md:w-[19%] lg:w-[19%] xl:w-[15%]">Total</th>
+                <th className="hidden py-3 px-2 text-right sm:table-cell sm:w-[20%] md:w-[19%] lg:w-[19%] xl:w-[15%]">Solde</th>
+                <th className="w-[20%] py-3 px-2 sm:w-[14%] md:w-[12%] lg:w-[10%] xl:w-[12%] sm:px-3">Statut</th>
+                <th className="w-[24%] py-3 px-1 text-right sm:w-[15%] md:w-[14%] lg:w-[16%] xl:w-[10%]"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody className={`divide-y divide-[#F2F3F7] text-[13px] ${isFetching ? 'opacity-60' : ''}`}>
               {allInvoices.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-12 px-5 text-center text-[#8C93A4]">
+                  <td colSpan={8} className="py-12 px-3 text-center text-[#8C93A4]">
                     <Filter className="w-5 h-5 mx-auto mb-2 opacity-60" />
                     Aucune facture ne correspond à vos filtres.
                   </td>
@@ -1020,34 +1007,33 @@ export function InvoicesList({
                   const isOverduePurchase = dir === 'achat' && invoice.status === 'overdue';
 
                   return (
-                    <Fragment key={invoice.id}>
-                    <tr className={isOverduePurchase ? 'bg-[#FEF2F2]/50' : ''}>
-                      <td className="py-4 px-5 whitespace-nowrap">
-                        <p className="font-semibold text-[#1A1D26]">{invoice.number}</p>
-                        <p className="text-[11px] text-[#8C93A4]">
+                    <tr key={invoice.id} className={isOverduePurchase ? 'bg-[#FEF2F2]/50' : ''}>
+                      <td className="min-w-0 overflow-hidden py-3 px-2 sm:px-3">
+                        <p className="truncate whitespace-nowrap font-semibold text-[#1A1D26]">{invoice.number}</p>
+                        <p className="truncate whitespace-nowrap text-[11px] text-[#8C93A4]">
                           {dir === 'achat' ? 'Achat' : 'Vente'}
                           {invoice.supplierReference ? ` · Réf: ${invoice.supplierReference}` : ''}
                         </p>
                       </td>
-                      <td className="py-4 px-4">
-                        <div className="flex items-center gap-3">
+                      <td className="min-w-0 overflow-hidden py-3 px-2 sm:px-3">
+                        <div className="flex min-w-0 items-center gap-2">
                           <AvatarInitial name={invoice.contactName} />
-                          <div>
-                            <p className="font-semibold text-[#1A1D26]">{invoice.contactName}</p>
-                            <p className="text-[11.5px] text-[#8C93A4]">{invoice.contactEmail}</p>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-semibold text-[#1A1D26]" title={invoice.contactName}>{invoice.contactName}</p>
+                            <p className="truncate text-[11.5px] text-[#8C93A4]" title={invoice.contactEmail}>{invoice.contactEmail}</p>
                           </div>
                         </div>
                       </td>
-                      <td className="py-4 px-4 text-[#374151] tabular-nums hidden xl:table-cell">{formatDateFR(invoice.createdAt)}</td>
-                      <td className="py-4 px-4 text-[#374151] tabular-nums hidden md:table-cell">{formatDateFR(invoice.dueDate)}</td>
-                      <td className="py-4 px-4 text-right font-medium tabular-nums">{formatDZD(invoice.total)}</td>
-                      <td className="py-4 px-4 text-right tabular-nums">
+                      <td className="hidden py-3 px-2 text-[#374151] tabular-nums whitespace-nowrap xl:table-cell">{formatDateFR(invoice.createdAt)}</td>
+                      <td className="hidden py-3 px-1 text-[11px] text-[#374151] tabular-nums whitespace-nowrap lg:table-cell">{formatDateFR(invoice.dueDate)}</td>
+                      <td className="hidden py-3 px-2 text-right font-medium tabular-nums whitespace-nowrap lg:table-cell">{formatDZD(invoice.total)}</td>
+                      <td className="hidden py-3 px-2 text-right tabular-nums whitespace-nowrap sm:table-cell">
                         <span className={invoice.status === 'overdue' ? 'text-[#DC2626] font-semibold' : balance === 0 ? 'text-[#15803D] font-semibold' : 'font-semibold'}>
                           {invoice.status === 'void' ? '—' : formatDZD(balance)}
                         </span>
                       </td>
-                      <td className="py-4 px-5">
-                        <div className="flex items-center gap-1.5">
+                      <td className="min-w-0 overflow-hidden py-3 px-2 sm:px-3">
+                        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                           {isArchived(invoice) ? <ArchivedBadge /> : <InvoiceStatusBadge status={invoice.status} />}
                           {!isArchived(invoice) && isOverduePurchase && (
                             <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-[#FEE2E2] text-[#B91C1C]">
@@ -1056,14 +1042,13 @@ export function InvoicesList({
                           )}
                         </div>
                       </td>
-                      <td className="py-4 px-5 text-right">
-                        <div className="inline-flex items-center gap-2 text-[#8C93A4]">
-                          <button type="button" title="Afficher les produits" aria-label={`Afficher les produits de ${invoice.number}`} aria-expanded={expandedInvoiceIds.has(invoice.id)} onClick={() => setExpandedInvoiceIds((current) => { const next = new Set(current); next.has(invoice.id) ? next.delete(invoice.id) : next.add(invoice.id); return next; })} className="p-1.5 rounded-lg hover:bg-[#F3F4F8]"><ChevronDown className={`w-4 h-4 transition-transform ${expandedInvoiceIds.has(invoice.id) ? 'rotate-180' : ''}`} /></button>
-                          <button type="button" title="Voir la facture" aria-label={`Voir la facture ${invoice.number}`} onClick={() => navigate(`/invoices/${invoice.id}`)} className="p-1.5 rounded-lg hover:bg-[#F3F4F8]">
+                      <td className="py-3 px-1 text-right">
+                        <div className="inline-flex max-w-full flex-nowrap items-center justify-end gap-0.5 text-[#8C93A4]">
+                          <button type="button" title="Voir la facture" aria-label={`Voir la facture ${invoice.number}`} onClick={() => navigate(`/invoices/${invoice.id}`)} className="p-1 rounded-lg hover:bg-[#F3F4F8]">
                             <Eye className="w-4 h-4" />
                           </button>
                           {getInvoiceDirection(invoice) === 'vente' && invoice.status !== 'void' && (
-                            <button type="button" title="Télécharger le PDF" aria-label={`Télécharger le PDF de ${invoice.number}`} onClick={() => handlePdfDownload(invoice)} className="p-1.5 rounded-lg hover:bg-[#F3F4F8]">
+                            <button type="button" title="Télécharger le PDF" aria-label={`Télécharger le PDF de ${invoice.number}`} onClick={() => handlePdfDownload(invoice)} className="p-1 rounded-lg hover:bg-[#F3F4F8]">
                               <Download className="w-4 h-4" />
                             </button>
                           )}
@@ -1073,7 +1058,7 @@ export function InvoicesList({
                               title={isArchived(invoice) ? 'Restaurer la facture' : 'Archiver la facture'}
                               aria-label={`${isArchived(invoice) ? 'Restaurer' : 'Archiver'} la facture ${invoice.number}`}
                               onClick={() => setArchiveTarget({ invoice, archived: !isArchived(invoice) })}
-                              className="p-1.5 rounded-lg hover:bg-[#F3F4F8]"
+                              className="p-1 rounded-lg hover:bg-[#F3F4F8]"
                             >
                               {isArchived(invoice) ? <ArchiveRestore className="w-4 h-4" /> : <Archive className="w-4 h-4" />}
                             </button>
@@ -1081,14 +1066,11 @@ export function InvoicesList({
                         </div>
                       </td>
                     </tr>
-                    {expandedInvoiceIds.has(invoice.id) && <tr><td colSpan={8} className="bg-[#FAFAFC] px-8 py-3"><div className="space-y-2">{(invoice.items || []).length ? invoice.items.map((item) => <div key={item.id || `${invoice.id}-${item.description}`} className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto_auto] gap-5 text-[12px] text-[#4B5563]"><span>{item.description}</span><span>Qté {item.quantity}</span><span>{formatDZD(item.unitPrice)}</span><span>TVA {item.taxRate}%</span><span className="font-medium">{formatDZD(item.lineTotal)} HT</span></div>) : <p className="text-[12px] text-[#8C93A4]">Aucun produit sur cette facture.</p>}</div></td></tr>}
-                    </Fragment>
                   );
                 })
               )}
             </tbody>
           </table>
-        </div>
 
         <div className="px-5 py-3.5 bg-[#FAFAFC] border-t border-[#F0F1F5] flex items-center justify-between text-[12px] text-[#8C93A4]">
           <span>{totalPages > 1 ? `Page ${safePage} sur ${totalPages} · ${totalCount} facture(s)` : `${totalCount} facture(s)`}</span>
